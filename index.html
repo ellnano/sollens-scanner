@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SolLens — Solana Token &amp; Wallet Safety Scanner</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%239945ff'/><text x='16' y='22' font-size='15' font-weight='bold' text-anchor='middle' fill='%2314f195' font-family='sans-serif'>SL</text></svg>" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="bg-orb orb-1"></div>
+  <div class="bg-orb orb-2"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo-mark">SL</div>
+      <div>
+        <h1>SolLens <span class="badge-live">LIVE RPC + COINGECKO</span></h1>
+        <p class="subtitle">Pre-Swap Solana Token Safety &amp; Wallet Risk Inspector</p>
+      </div>
+    </div>
+    <div class="topbar-controls">
+      <div class="sol-ticker" id="solTicker">
+        <span class="dot"></span> SOL: <strong id="solPrice">$—</strong> <span id="solChange" class="delta">—</span>
+      </div>
+      <button class="btn-ghost" id="btnApiSettings" title="Optional CoinGecko Demo/Pro API Key">API Key</button>
+    </div>
+  </header>
+
+  <!-- Optional CoinGecko Key Modal -->
+  <div class="modal-backdrop hidden" id="apiModal">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3>CoinGecko API Configuration</h3>
+        <button class="icon-btn" id="btnCloseModal">&times;</button>
+      </div>
+      <p class="muted">
+        SolLens works out-of-the-box with CoinGecko's public API. Optionally paste your free
+        <strong>CoinGecko Demo / Analyst API Key</strong> for higher rate limits (stored only in your browser).
+      </p>
+      <label class="field-label" for="cgApiKey">CoinGecko API Key (optional)</label>
+      <input type="password" id="cgApiKey" class="input" placeholder="CG-xxxxxxxxxxxxxxxxxxxx" />
+      <label class="field-label" for="cgPlan">Key Type</label>
+      <select id="cgPlan" class="input">
+        <option value="demo">Demo / Public (api.coingecko.com)</option>
+        <option value="pro">Analyst / Pro (pro-api.coingecko.com)</option>
+      </select>
+      <label class="field-label" for="rpcEndpoint">Solana RPC Endpoint</label>
+      <input type="text" id="rpcEndpoint" class="input" value="https://api.mainnet-beta.solana.com" />
+      <div class="modal-actions">
+        <button class="btn-ghost" id="btnClearKey">Reset Defaults</button>
+        <button class="btn-primary" id="btnSaveKey">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="container">
+    <!-- Mode Tabs -->
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="token" role="tab">Token Safety Scanner</button>
+      <button class="tab" data-tab="wallet" role="tab">Wallet Health Inspector</button>
+      <button class="tab" data-tab="compare" role="tab">Pre-Swap Risk Compare</button>
+    </nav>
+
+    <!-- TAB 1: TOKEN SAFETY SCANNER -->
+    <section id="tab-token" class="tab-panel active">
+      <div class="search-card">
+        <div class="search-row">
+          <input
+            type="text"
+            id="mintInput"
+            class="input input-lg"
+            placeholder="Paste any Solana SPL Token Mint address (e.g. JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN)..."
+          />
+          <button class="btn-primary btn-lg" id="btnScanToken">Scan Token</button>
+        </div>
+        <div class="presets">
+          <span class="presets-label">Quick Scan:</span>
+          <button class="chip" data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</button>
+          <button class="chip" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
+          <button class="chip" data-mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC (Freeze Check!)</button>
+          <button class="chip" data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF (dogwifhat)</button>
+          <button class="chip" data-mint="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY (Raydium)</button>
+          <button class="chip chip-warn" data-mint="DEMO_RISKY_TOKEN">Simulate Rug-Pull Token</button>
+        </div>
+      </div>
+
+      <div id="tokenStatus" class="status-bar hidden"></div>
+
+      <div id="tokenResult" class="result-grid hidden">
+        <!-- Score Card -->
+        <div class="card score-card">
+          <div class="token-header">
+            <img id="tkIcon" class="token-icon" alt="" />
+            <div>
+              <h2 id="tkName">—</h2>
+              <div class="token-meta">
+                <span id="tkSymbol" class="pill">—</span>
+                <span id="tkMintShort" class="mono muted">—</span>
+                <span id="tkDataSource" class="pill pill-info">—</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="gauge-wrap">
+            <svg viewBox="0 0 180 110" class="gauge-svg">
+              <path d="M 20 95 A 70 70 0 0 1 160 95" class="gauge-bg" />
+              <path id="gaugeArc" d="M 20 95 A 70 70 0 0 1 160 95" class="gauge-fg" stroke-dasharray="220" stroke-dashoffset="220" />
+            </svg>
+            <div class="gauge-center">
+              <div id="scoreValue" class="score-num">0</div>
+              <div id="scoreLabel" class="score-label">SCANNING</div>
+            </div>
+          </div>
+
+          <p id="verdictText" class="verdict-box">—</p>
+        </div>
+
+        <!-- Market Card (CoinGecko) -->
+        <div class="card market-card">
+          <div class="card-head">
+            <h3>CoinGecko Market Pulse</h3>
+            <span id="cgVerified" class="pill">—</span>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi">
+              <span class="kpi-label">Price (USD)</span>
+              <strong id="mkPrice" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">24h Change</span>
+              <strong id="mkChange" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">Market Cap</span>
+              <strong id="mkCap" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">24h Volume</span>
+              <strong id="mkVol" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">Vol / MCap Ratio</span>
+              <strong id="mkRatio" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">On-Chain Supply</span>
+              <strong id="mkSupply" class="kpi-val">—</strong>
+            </div>
+          </div>
+          <div class="spark-wrap">
+            <div class="spark-head">
+              <span class="muted">7-Day Price Trend (CoinGecko)</span>
+              <span id="sparkRange" class="mono muted">—</span>
+            </div>
+            <svg id="sparkSvg" viewBox="0 0 360 72" class="spark-svg"></svg>
+          </div>
+        </div>
+
+        <!-- On-Chain Security Checks -->
+        <div class="card checks-card">
+          <div class="card-head">
+            <h3>On-Chain Security Audit (Solana RPC)</h3>
+            <span class="muted mono" id="checksSummary">—</span>
+          </div>
+          <div id="checksList" class="checks-list"></div>
+        </div>
+
+        <!-- Top Holders Concentration -->
+        <div class="card holders-card">
+          <div class="card-head">
+            <h3>Top-5 Holder Concentration</h3>
+            <span id="top5Pct" class="pill">—</span>
+          </div>
+          <div id="holdersList" class="holders-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: WALLET HEALTH INSPECTOR -->
+    <section id="tab-wallet" class="tab-panel">
+      <div class="search-card">
+        <div class="search-row">
+          <input
+            type="text"
+            id="walletInput"
+            class="input input-lg"
+            placeholder="Paste any Solana Wallet address (Base58)..."
+          />
+          <button class="btn-primary btn-lg" id="btnScanWallet">Inspect Wallet</button>
+        </div>
+        <div class="presets">
+          <span class="presets-label">Try Sample Wallet:</span>
+          <button class="chip" data-wallet="toly.sol-demo" data-addr="86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY">Toly (Anatoly) Public</button>
+          <button class="chip" data-addr="H9rhoSAmJb82uz7G4QQUWBmGfbiMvwwBS7oe8qetEkjY">Builder Wallet</button>
+          <button class="chip" data-addr="JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4">Jupiter Program Vault</button>
+        </div>
+      </div>
+
+      <div id="walletStatus" class="status-bar hidden"></div>
+
+      <div id="walletResult" class="wallet-grid hidden">
+        <div class="card">
+          <div class="card-head">
+            <h3>Wallet Overview</h3>
+            <span id="wlBadge" class="pill">—</span>
+          </div>
+          <div class="kpi-grid kpi-3">
+            <div class="kpi">
+              <span class="kpi-label">SOL Balance</span>
+              <strong id="wlSol" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">SOL Value (USD)</span>
+              <strong id="wlUsd" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">SPL Token Accounts</span>
+              <strong id="wlCount" class="kpi-val">—</strong>
+            </div>
+          </div>
+          <p id="wlSummary" class="verdict-box" style="margin-top:14px;">—</p>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h3>SPL Token Holdings &amp; Risk Flags</h3>
+            <span class="muted">Click any mint to run full safety audit</span>
+          </div>
+          <div id="wlTokens" class="table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: PRE-SWAP RISK COMPARE -->
+    <section id="tab-compare" class="tab-panel">
+      <div class="search-card">
+        <div class="compare-inputs">
+          <div>
+            <label class="field-label">Token A (Selling / Base)</label>
+            <select id="cmpA" class="input">
+              <option value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</option>
+              <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</option>
+              <option value="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</option>
+              <option value="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</option>
+              <option value="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</option>
+            </select>
+          </div>
+          <div class="vs-pill">VS</div>
+          <div>
+            <label class="field-label">Token B (Buying / Target)</label>
+            <select id="cmpB" class="input">
+              <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</option>
+              <option value="DEMO_RISKY_TOKEN">Simulated High-Risk Rug Token</option>
+              <option value="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</option>
+              <option value="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</option>
+              <option value="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</option>
+            </select>
+          </div>
+          <button class="btn-primary btn-lg" id="btnCompare">Compare Risk</button>
+        </div>
+      </div>
+
+      <div id="compareStatus" class="status-bar hidden"></div>
+      <div id="compareResult" class="compare-grid hidden"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>Built in public for <strong>Superteam Vietnam Winter Challenge (#RaceUpdates)</strong> &amp; <strong>CoinGecko Long Tail Hackathon</strong></span>
+    <span class="muted">Zero wallet signing required &bull; Read-only Solana RPC + CoinGecko API</span>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
