@@ -1,29 +1,80 @@
-# SolLens — Solana Token & Wallet Safety Scanner
+# SolLens — Plain-English Solana Pre-Swap Safety & Wallet Inspector
 
-**SolLens** is a lightweight, zero-dependency pre-swap safety scanner for the Solana ecosystem that combines **live Solana Mainnet RPC on-chain checks** with **CoinGecko market intelligence**.
+**SolLens** is a zero-signing, beginner-friendly consumer web app for Solana that answers one simple question before you swap: **"Is this token safe?"**
 
-Built in public for **Superteam Vietnam Build Station: Winter Challenge (`#RaceUpdates`)** and the **CoinGecko Long Tail Hackathon (Consumer Apps)**.
+It combines **live Solana Mainnet RPC security checks** (`Mint Authority`, `Freeze Authority`, SPL wallet holdings) with **CoinGecko Market & Onchain Solana DEX APIs** (live DEX liquidity depth, pool age, 24h Buy vs Sell pressure, trending Solana pools, 7-day price charts, and multi-currency fiat FX in USD/IDR/EUR/SGD).
 
-## Features
-- **Live On-Chain SPL Token Audit (Solana RPC):**
-  - Verifies whether `mintAuthority` is renounced (flags infinite-minting risks).
-  - Verifies whether `freezeAuthority` is disabled (flags honeypot freeze risks, with regulated stablecoin awareness).
-  - Computes **Top-5 Holder Concentration %** via `getTokenLargestAccounts`.
-- **CoinGecko Market Pulse:**
-  - Live USD price, 24h change, market cap, 24h trading volume, Volume-to-MCap liquidity ratio, verification status, and 7-day SVG price sparkline.
-  - Supports CoinGecko Public API out-of-the-box, plus optional Demo/Pro API Key configuration in-browser.
-- **Wallet Health Inspector:**
-  - Inspects live SOL balance (valued in USD via CoinGecko) and SPL token accounts (`getTokenAccountsByOwner`), highlighting unverified tokens with 1-click deep safety audit.
-- **Pre-Swap Risk Compare:**
-  - Side-by-side safety score and red-flag comparison between two tokens before swapping.
-- **Read-Only & Zero-Signing:** Never requests private keys or wallet signatures.
+> Data Attribution: Market, historical, multi-fiat, and Solana Onchain DEX data are **[Powered by CoinGecko API](https://www.coingecko.com/en/api)**.
 
-## Quick Start (Local)
+---
+
+## Built During the Hackathon (Dec 1, 2026 Onwards)
+This project was designed, built from scratch, and shipped starting **December 8, 2026** for the **CoinGecko Long Tail Hackathon (Consumer Apps)** and documented in public for **Superteam Vietnam Build Station: Winter Challenge (`#RaceUpdates`)**.
+
+---
+
+## Key Features
+- **Plain-English "Safe to Swap?" Consumer Verdict:** Translates complex on-chain flags into a clear traffic-light banner (`YES`, `CAUTION`, `NO — High Rug-Pull Risk`) with zero crypto jargon.
+- **Live Onchain Solana DEX Liquidity & Pool Age:** Displays top Solana DEX pools (Raydium, Orca, Meteora, etc.), total DEX liquidity, pool age warnings (`< 3 days` flagged as brand-new pool risk), and a **24h Buy vs Sell Pressure** bar.
+- **Trending on Solana (1-Click Safety Triage):** Streams live trending Solana pools from CoinGecko Onchain API with 1-click **"Audit Safety →"** on every token.
+- **Read-Only Wallet Health Inspector + Phantom/Solflare Connect:** Connect Phantom or Solflare (read-only, zero signing) or paste any public Solana address to value SOL in your local currency and audit every SPL token holding in 1 click.
+- **Pre-Swap Risk Compare:** Compare two tokens side-by-side (Mint/Freeze authority, DEX liquidity, pool age, 24h buy/sell pressure) before confirming a swap.
+- **Multi-Currency Fiat Switcher (`USD / IDR / EUR / SGD`):** Live FX conversion powered by CoinGecko `/simple/price`.
+
+---
+
+## How CoinGecko API is Used
+CoinGecko data drives the core risk scoring, trending discovery, and consumer pricing experience across both local (`server.py`) and Vercel serverless (`/api/cg`, `/api/onchain`) proxies:
+
+| Endpoint | Purpose in SolLens |
+| :--- | :--- |
+| `GET /api/v3/simple/price?ids=solana&vs_currencies=usd,idr,eur,sgd&include_24hr_change=true` | Live SOL ticker + multi-currency FX conversion across prices, liquidity, and wallet SOL balance. |
+| `GET /api/v3/coins/solana/contract/{mint}` & `/coins/{id}` | Market verification status, live price, 24h change, market cap, 24h volume, token icon, and 7-day sparkline. |
+| `GET /api/v3/coins/{id}/market_chart?vs_currency=usd&days=7` | 7-day historical SVG price chart fallback. |
+| `GET /onchain/networks/solana/tokens/{mint}?include=top_pools` *(Pro `/api/v3/onchain/...` or public GeckoTerminal v2)* | Live Solana DEX liquidity depth, top pools, pool creation timestamps (Pool Age risk check), and 24h Buy vs Sell trade counts. |
+| `GET /onchain/networks/solana/trending_pools?include=base_token&page=1` | Powers the **Trending on Solana** live discovery tab with 1-click safety audits. |
+
+Supports **CoinGecko Analyst / Pro API Keys** (`pro-api.coingecko.com`) via environment variables (`.env` / Vercel) or optional in-browser **API Key** settings modal, and works out-of-the-box with public endpoints.
+
+---
+
+## How Solana is Used
+- **Direct Solana Mainnet RPC (`getAccountInfo` with `jsonParsed`):** Audits live SPL Token Mint accounts to check whether `mintAuthority` is renounced and `freezeAuthority` is disabled (with issuer-aware handling for regulated stablecoins like USDC).
+- **Live Wallet Portfolio Inspection (`getBalance` & `getTokenAccountsByOwner`):** Reads real-time SOL balance and SPL token accounts for any public Solana address via resilient multi-RPC proxy failover (`api.mainnet-beta.solana.com` → `solana-rpc.publicnode.com`).
+- **Read-Only Solana Wallet Connect:** Integrates `window.phantom.solana` / `window.solflare` so users can connect their wallet in 1 click to inspect their own portfolio with zero transaction signing.
+
+---
+
+## Setup & Run Locally
+Requires **Python 3.10+** (zero npm packages or build steps required!).
+
 ```bash
+# 1. Clone the repository
+git clone https://github.com/ellnano/sollens-scanner.git
+cd sollens-scanner
+
+# 2. (Optional) Configure your CoinGecko Demo/Analyst API Key
+cp .env.example .env
+# Edit .env and add COINGECKO_API_KEY and COINGECKO_PLAN=pro (optional; never commit .env!)
+
+# 3. Start the local SolLens server
 python server.py
-# Open http://127.0.0.1:8765 in your browser
+
+# 4. Open in your browser
+# http://127.0.0.1:8765
 ```
 
-## Architecture & Builder Takeaways
-- **Resilient Public RPC Fallback:** Public Solana RPC endpoints frequently return HTTP 429 during bursts; SolLens automatically fails over across multiple RPC nodes (`api.mainnet-beta.solana.com` -> `solana-rpc.publicnode.com`) and gracefully degrades if market APIs rate-limit.
-- **Zero Build Bloat:** Pure HTML/CSS/ES6 JavaScript (< 30 KB total) — loads instantly on desktop and mobile browsers without bundlers.
+### Deploy to Vercel (Serverless Live App)
+Includes `vercel.json` and `/api/solana-rpc.js`, `/api/cg.js`, `/api/onchain.js`:
+1. Import `ellnano/sollens-scanner` on Vercel.
+2. *(Optional)* Add `COINGECKO_API_KEY` and `COINGECKO_PLAN` (`pro` or `demo`) in Vercel Environment Variables.
+3. Click **Deploy** — zero build command needed!
+
+---
+
+## Screenshots
+*(Captured live from SolLens v2)*
+- `screenshots/token-safety-jup.png` — Plain-English "Safe to Swap?" verdict, live CoinGecko Market Pulse, 24h Buy/Sell Pressure, and Top Solana DEX Pools.
+- `screenshots/trending-solana.png` — Live Trending Solana Pools with 1-click Safety Triage.
+- `screenshots/rug-pull-simulation.png` — Critical Risk red-flag breakdown (Mint/Freeze/Low Liquidity/Selloff).
+- `screenshots/wallet-health.png` — Live Solana Wallet Health Inspector with multi-currency FX & 1-click SPL audit.

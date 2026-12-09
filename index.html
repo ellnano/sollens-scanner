@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>SolLens — Solana Token &amp; Wallet Safety Scanner</title>
+  <title>SolLens — Plain-English Solana Pre-Swap Safety Scanner</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%239945ff'/><text x='16' y='22' font-size='15' font-weight='bold' text-anchor='middle' fill='%2314f195' font-family='sans-serif'>SL</text></svg>" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -15,15 +15,22 @@
     <div class="brand">
       <div class="logo-mark">SL</div>
       <div>
-        <h1>SolLens <span class="badge-live">LIVE RPC + COINGECKO</span></h1>
-        <p class="subtitle">Pre-Swap Solana Token Safety &amp; Wallet Risk Inspector</p>
+        <h1>SolLens <span class="badge-live">SOLANA + COINGECKO ONCHAIN</span></h1>
+        <p class="subtitle">Plain-English Pre-Swap Token Safety &amp; Wallet Risk Scanner — Zero Signing</p>
       </div>
     </div>
     <div class="topbar-controls">
       <div class="sol-ticker" id="solTicker">
-        <span class="dot"></span> SOL: <strong id="solPrice">$—</strong> <span id="solChange" class="delta">—</span>
+        <span class="dot"></span> SOL: <strong id="solPrice">—</strong> <span id="solChange" class="delta">—</span>
       </div>
-      <button class="btn-ghost" id="btnApiSettings" title="Optional CoinGecko Demo/Pro API Key">API Key</button>
+      <select id="fiatSelect" class="select-pill" title="Display Currency (CoinGecko Live FX)">
+        <option value="usd">USD ($)</option>
+        <option value="idr">IDR (Rp)</option>
+        <option value="eur">EUR (€)</option>
+        <option value="sgd">SGD (S$)</option>
+      </select>
+      <button class="btn-wallet" id="btnConnectWallet" title="Read-only Phantom / Solflare connect (never signs transactions)">Connect Wallet</button>
+      <button class="btn-ghost" id="btnApiSettings" title="Optional CoinGecko Demo/Analyst API Key">API Key</button>
     </div>
   </header>
 
@@ -31,19 +38,19 @@
   <div class="modal-backdrop hidden" id="apiModal">
     <div class="modal-card">
       <div class="modal-head">
-        <h3>CoinGecko API Configuration</h3>
+        <h3>CoinGecko &amp; Solana RPC Settings</h3>
         <button class="icon-btn" id="btnCloseModal">&times;</button>
       </div>
-      <p class="muted">
-        SolLens works out-of-the-box with CoinGecko's public API. Optionally paste your free
-        <strong>CoinGecko Demo / Analyst API Key</strong> for higher rate limits (stored only in your browser).
+      <p class="muted" style="margin-bottom:12px;">
+        SolLens works out-of-the-box with CoinGecko's public + Onchain Solana APIs. Optionally paste your
+        <strong>CoinGecko Demo or Analyst/Pro API Key</strong> for 500 RPM Pro limits (stored locally in your browser only — never committed).
       </p>
       <label class="field-label" for="cgApiKey">CoinGecko API Key (optional)</label>
       <input type="password" id="cgApiKey" class="input" placeholder="CG-xxxxxxxxxxxxxxxxxxxx" />
-      <label class="field-label" for="cgPlan">Key Type</label>
+      <label class="field-label" for="cgPlan">Key Tier</label>
       <select id="cgPlan" class="input">
         <option value="demo">Demo / Public (api.coingecko.com)</option>
-        <option value="pro">Analyst / Pro (pro-api.coingecko.com)</option>
+        <option value="pro">Analyst / Pro (pro-api.coingecko.com + /onchain)</option>
       </select>
       <label class="field-label" for="rpcEndpoint">Solana RPC Endpoint</label>
       <input type="text" id="rpcEndpoint" class="input" value="https://api.mainnet-beta.solana.com" />
@@ -57,12 +64,13 @@
   <main class="container">
     <!-- Mode Tabs -->
     <nav class="tabs" role="tablist">
-      <button class="tab active" data-tab="token" role="tab">Token Safety Scanner</button>
-      <button class="tab" data-tab="wallet" role="tab">Wallet Health Inspector</button>
-      <button class="tab" data-tab="compare" role="tab">Pre-Swap Risk Compare</button>
+      <button class="tab active" data-tab="token" role="tab">Token Safety Check</button>
+      <button class="tab" data-tab="trending" role="tab">Trending on Solana</button>
+      <button class="tab" data-tab="wallet" role="tab">Wallet Health</button>
+      <button class="tab" data-tab="compare" role="tab">Pre-Swap Compare</button>
     </nav>
 
-    <!-- TAB 1: TOKEN SAFETY SCANNER -->
+    <!-- TAB 1: TOKEN SAFETY CHECK -->
     <section id="tab-token" class="tab-panel active">
       <div class="search-card">
         <div class="search-row">
@@ -70,22 +78,31 @@
             type="text"
             id="mintInput"
             class="input input-lg"
-            placeholder="Paste any Solana SPL Token Mint address (e.g. JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN)..."
+            placeholder="Paste any Solana token address to check if it's safe to swap..."
           />
-          <button class="btn-primary btn-lg" id="btnScanToken">Scan Token</button>
+          <button class="btn-primary btn-lg" id="btnScanToken">Check Safety</button>
         </div>
         <div class="presets">
-          <span class="presets-label">Quick Scan:</span>
+          <span class="presets-label">Quick Check:</span>
           <button class="chip" data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</button>
           <button class="chip" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
-          <button class="chip" data-mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC (Freeze Check!)</button>
-          <button class="chip" data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF (dogwifhat)</button>
-          <button class="chip" data-mint="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY (Raydium)</button>
+          <button class="chip" data-mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC (Stablecoin Check)</button>
+          <button class="chip" data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</button>
+          <button class="chip" data-mint="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</button>
           <button class="chip chip-warn" data-mint="DEMO_RISKY_TOKEN">Simulate Rug-Pull Token</button>
         </div>
       </div>
 
       <div id="tokenStatus" class="status-bar hidden"></div>
+
+      <!-- Plain-Language Consumer Verdict Banner -->
+      <div id="consumerBanner" class="consumer-banner hidden">
+        <div class="banner-icon" id="bannerIcon">✓</div>
+        <div>
+          <div class="banner-title" id="bannerTitle">—</div>
+          <div class="banner-sub" id="bannerSub">—</div>
+        </div>
+      </div>
 
       <div id="tokenResult" class="result-grid hidden">
         <!-- Score Card -->
@@ -113,18 +130,32 @@
             </div>
           </div>
 
-          <p id="verdictText" class="verdict-box">—</p>
+          <!-- 24h Onchain Buy/Sell Pressure Meter -->
+          <div class="pressure-box" id="pressureBox">
+            <div class="pressure-head">
+              <span class="kpi-label">24h DEX Buy vs Sell Pressure (CoinGecko Onchain)</span>
+              <span class="mono muted" id="pressureCount">—</span>
+            </div>
+            <div class="pressure-bar">
+              <div class="pressure-buy" id="pressureBuy" style="width:50%"></div>
+              <div class="pressure-sell" id="pressureSell" style="width:50%"></div>
+            </div>
+            <div class="pressure-labels">
+              <span class="pos" id="buyLabel">Buys: —</span>
+              <span class="neg" id="sellLabel">Sells: —</span>
+            </div>
+          </div>
         </div>
 
         <!-- Market Card (CoinGecko) -->
         <div class="card market-card">
           <div class="card-head">
-            <h3>CoinGecko Market Pulse</h3>
-            <span id="cgVerified" class="pill">—</span>
+            <h3>Market &amp; Liquidity Pulse</h3>
+            <a class="cg-attr" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko API</a>
           </div>
           <div class="kpi-grid">
             <div class="kpi">
-              <span class="kpi-label">Price (USD)</span>
+              <span class="kpi-label">Live Price</span>
               <strong id="mkPrice" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
@@ -132,7 +163,7 @@
               <strong id="mkChange" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Market Cap</span>
+              <span class="kpi-label">Market Cap / FDV</span>
               <strong id="mkCap" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
@@ -140,17 +171,17 @@
               <strong id="mkVol" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
-              <span class="kpi-label">Vol / MCap Ratio</span>
-              <strong id="mkRatio" class="kpi-val">—</strong>
+              <span class="kpi-label">DEX Liquidity</span>
+              <strong id="mkDexLiq" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
-              <span class="kpi-label">On-Chain Supply</span>
-              <strong id="mkSupply" class="kpi-val">—</strong>
+              <span class="kpi-label">Oldest Top Pool</span>
+              <strong id="mkPoolAge" class="kpi-val">—</strong>
             </div>
           </div>
           <div class="spark-wrap">
             <div class="spark-head">
-              <span class="muted">7-Day Price Trend (CoinGecko)</span>
+              <span class="muted">7-Day Price Trend</span>
               <span id="sparkRange" class="mono muted">—</span>
             </div>
             <svg id="sparkSvg" viewBox="0 0 360 72" class="spark-svg"></svg>
@@ -160,24 +191,42 @@
         <!-- On-Chain Security Checks -->
         <div class="card checks-card">
           <div class="card-head">
-            <h3>On-Chain Security Audit (Solana RPC)</h3>
+            <h3>Plain-English Safety Audit</h3>
             <span class="muted mono" id="checksSummary">—</span>
           </div>
           <div id="checksList" class="checks-list"></div>
         </div>
 
-        <!-- Top Holders Concentration -->
+        <!-- Top Solana DEX Liquidity Pools (Live CoinGecko Onchain) -->
         <div class="card holders-card">
           <div class="card-head">
-            <h3>Top-5 Holder Concentration</h3>
-            <span id="top5Pct" class="pill">—</span>
+            <h3>Top Solana DEX Pools</h3>
+            <span id="poolsBadge" class="pill pill-info">CoinGecko Onchain</span>
           </div>
-          <div id="holdersList" class="holders-list"></div>
+          <div id="poolsList" class="holders-list"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 2: WALLET HEALTH INSPECTOR -->
+    <!-- TAB 2: LIVE TRENDING ON SOLANA (COINGECKO ONCHAIN) -->
+    <section id="tab-trending" class="tab-panel">
+      <div class="search-card">
+        <div class="card-head" style="margin-bottom:6px;">
+          <div>
+            <h3 style="font-size:17px;">Live Trending Solana Pools — Instant Safety Triage</h3>
+            <p class="muted">Click any trending token to run a full on-chain Mint/Freeze + liquidity audit before swapping.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <a class="cg-attr" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data: CoinGecko Onchain API</a>
+            <button class="btn-ghost" id="btnRefreshTrending">Refresh</button>
+          </div>
+        </div>
+      </div>
+      <div id="trendingStatus" class="status-bar hidden"></div>
+      <div id="trendingGrid" class="trending-grid"></div>
+    </section>
+
+    <!-- TAB 3: WALLET HEALTH INSPECTOR -->
     <section id="tab-wallet" class="tab-panel">
       <div class="search-card">
         <div class="search-row">
@@ -185,13 +234,13 @@
             type="text"
             id="walletInput"
             class="input input-lg"
-            placeholder="Paste any Solana Wallet address (Base58)..."
+            placeholder="Paste any Solana wallet address (or click Connect Wallet above)..."
           />
           <button class="btn-primary btn-lg" id="btnScanWallet">Inspect Wallet</button>
         </div>
         <div class="presets">
           <span class="presets-label">Try Sample Wallet:</span>
-          <button class="chip" data-wallet="toly.sol-demo" data-addr="86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY">Toly (Anatoly) Public</button>
+          <button class="chip" data-addr="86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY">Toly (Anatoly) Public</button>
           <button class="chip" data-addr="H9rhoSAmJb82uz7G4QQUWBmGfbiMvwwBS7oe8qetEkjY">Builder Wallet</button>
           <button class="chip" data-addr="JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4">Jupiter Program Vault</button>
         </div>
@@ -202,16 +251,16 @@
       <div id="walletResult" class="wallet-grid hidden">
         <div class="card">
           <div class="card-head">
-            <h3>Wallet Overview</h3>
+            <h3>Wallet Health Overview</h3>
             <span id="wlBadge" class="pill">—</span>
           </div>
-          <div class="kpi-grid kpi-3">
+          <div class="kpi-grid">
             <div class="kpi">
               <span class="kpi-label">SOL Balance</span>
               <strong id="wlSol" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
-              <span class="kpi-label">SOL Value (USD)</span>
+              <span class="kpi-label">SOL Value</span>
               <strong id="wlUsd" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
@@ -224,15 +273,15 @@
 
         <div class="card">
           <div class="card-head">
-            <h3>SPL Token Holdings &amp; Risk Flags</h3>
-            <span class="muted">Click any mint to run full safety audit</span>
+            <h3>SPL Token Holdings &amp; 1-Click Safety Audit</h3>
+            <span class="muted">Click any token row to audit its Mint/Freeze authority &amp; DEX liquidity</span>
           </div>
           <div id="wlTokens" class="table-wrap"></div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: PRE-SWAP RISK COMPARE -->
+    <!-- TAB 4: PRE-SWAP RISK COMPARE -->
     <section id="tab-compare" class="tab-panel">
       <div class="search-card">
         <div class="compare-inputs">
@@ -250,8 +299,8 @@
           <div>
             <label class="field-label">Token B (Buying / Target)</label>
             <select id="cmpB" class="input">
-              <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</option>
               <option value="DEMO_RISKY_TOKEN">Simulated High-Risk Rug Token</option>
+              <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</option>
               <option value="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</option>
               <option value="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</option>
               <option value="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</option>
@@ -267,8 +316,11 @@
   </main>
 
   <footer class="footer">
-    <span>Built in public for <strong>Superteam Vietnam Winter Challenge (#RaceUpdates)</strong> &amp; <strong>CoinGecko Long Tail Hackathon</strong></span>
-    <span class="muted">Zero wallet signing required &bull; Read-only Solana RPC + CoinGecko API</span>
+    <span>
+      <strong>SolLens</strong> &bull; Market &amp; Solana Onchain DEX data
+      <a class="cg-link" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko API</a>
+    </span>
+    <span class="muted">Read-only Solana RPC + Phantom/Solflare &bull; Zero wallet signing required</span>
   </footer>
 
   <script src="app.js"></script>

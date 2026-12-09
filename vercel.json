@@ -1,0 +1,8 @@
+{
+  "version": 2,
+  "rewrites": [
+    { "source": "/api/solana-rpc", "destination": "/api/solana-rpc" },
+    { "source": "/api/cg/:path*", "destination": "/api/cg?path=:path*" },
+    { "source": "/api/onchain/:path*", "destination": "/api/onchain?path=:path*" }
+  ]
+}
