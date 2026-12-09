@@ -1,5 +1,8 @@
 # SolLens — Plain-English Solana Pre-Swap Safety & Wallet Inspector
 
+**Live App:** https://sollens-scanner.vercel.app/  
+**GitHub Repo:** https://github.com/ellnano/sollens-scanner
+
 **SolLens** is a zero-signing, beginner-friendly consumer web app for Solana that answers one simple question before you swap: **"Is this token safe?"**
 
 It combines **live Solana Mainnet RPC security checks** (`Mint Authority`, `Freeze Authority`, SPL wallet holdings) with **CoinGecko Market & Onchain Solana DEX APIs** (live DEX liquidity depth, pool age, 24h Buy vs Sell pressure, trending Solana pools, 7-day price charts, and multi-currency fiat FX in USD/IDR/EUR/SGD).
@@ -73,8 +76,16 @@ Includes `vercel.json` and `/api/solana-rpc.js`, `/api/cg.js`, `/api/onchain.js`
 ---
 
 ## Screenshots
-*(Captured live from SolLens v2)*
-- `screenshots/token-safety-jup.png` — Plain-English "Safe to Swap?" verdict, live CoinGecko Market Pulse, 24h Buy/Sell Pressure, and Top Solana DEX Pools.
-- `screenshots/trending-solana.png` — Live Trending Solana Pools with 1-click Safety Triage.
-- `screenshots/rug-pull-simulation.png` — Critical Risk red-flag breakdown (Mint/Freeze/Low Liquidity/Selloff).
-- `screenshots/wallet-health.png` — Live Solana Wallet Health Inspector with multi-currency FX & 1-click SPL audit.
+Captured live from **https://sollens-scanner.vercel.app/**:
+
+### 1. Token Safety Check — Plain-English "Safe to Swap?" Verdict + CoinGecko Onchain DEX Pools
+![Token Safety Check — JUP](screenshots/token-safety-jup.png)
+
+### 2. Trending on Solana — Live CoinGecko Onchain Pools with 1-Click Safety Triage
+![Trending on Solana](screenshots/trending-solana.png)
+
+### 3. Rug-Pull Simulation — Critical Red-Flag Breakdown (Mint/Freeze/Low Liquidity/Selloff)
+![Rug-Pull Simulation](screenshots/rug-pull-simulation.png)
+
+### 4. Wallet Health Inspector — Live SOL Valuation + 1-Click SPL Token Audit
+![Wallet Health Inspector](screenshots/wallet-health.png)
