@@ -22,6 +22,8 @@ This project was designed, built from scratch, and shipped starting **December 8
 - **Trending on Solana (1-Click Safety Triage):** Streams live trending Solana pools from CoinGecko Onchain API with 1-click **"Audit Safety →"** on every token.
 - **Read-Only Wallet Health Inspector + Phantom/Solflare Connect:** Connect Phantom or Solflare (read-only, zero signing) or paste any public Solana address to value SOL in your local currency and audit every SPL token holding in 1 click.
 - **Pre-Swap Risk Compare:** Compare two tokens side-by-side (Mint/Freeze authority, DEX liquidity, pool age, 24h buy/sell pressure) before confirming a swap.
+- **Token-2022 Security Extension Audit (`spl-token-2022`):** Detects Token-2022 transfer fee taxes (`transferFeeConfig`), `permanentDelegate` (ability to pull/burn holder tokens without consent), `transferHook` programs, `nonTransferable` locks, and on-chain `tokenMetadata` (including PayPal USD `PYUSD` support and Token-2022 wallet holdings).
+- **1-Click Shareable Audit Links:** Share any token or wallet check via `?mint=<MINT>` or `?wallet=<ADDRESS>` directly with friends before swapping.
 - **Multi-Currency Fiat Switcher (`USD / IDR / EUR / SGD`):** Live FX conversion powered by CoinGecko `/simple/price`.
 
 ---

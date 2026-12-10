@@ -7,8 +7,9 @@ export default async function handler(req, res) {
     if (Array.isArray(v)) v.forEach((x) => qs.append(k, x));
     else if (v !== undefined) qs.append(k, String(v));
   }
-  const key = (req.headers["x-cg-key"] || process.env.COINGECKO_API_KEY || "").trim();
-  const plan = (req.headers["x-cg-plan"] || process.env.COINGECKO_PLAN || "demo").trim();
+  const userKey = (req.headers["x-cg-key"] || "").trim();
+  const key = userKey || (process.env.COINGECKO_API_KEY || "").trim();
+  const plan = (userKey ? (req.headers["x-cg-plan"] || "demo") : (process.env.COINGECKO_PLAN || "demo")).trim();
 
   // Uses CoinGecko Pro Onchain API when Analyst/Pro key is provided, or CoinGecko's public GeckoTerminal v2 API out-of-the-box
   const usePro = plan === "pro" && key;
@@ -21,6 +22,7 @@ export default async function handler(req, res) {
     const r = await fetch(url, { headers });
     const text = await r.text();
     res.setHeader("Cache-Control", "s-maxage=45, stale-while-revalidate=90");
+    res.setHeader("X-Cg-Tier", usePro ? "pro" : "public");
     res.setHeader("Content-Type", r.headers.get("content-type") || "application/json");
     return res.status(r.status).send(text);
   } catch (err) {

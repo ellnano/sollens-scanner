@@ -44,11 +44,11 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data_bytes)
 
-    def _proxy_cached_get(self, url, hdrs):
+    def _proxy_cached_get(self, url, hdrs, tier="public"):
         now = time.time()
         cached = CACHE.get(url)
         if cached and (now - cached[0]) < TTL:
-            self._send_bytes(200, cached[1], cached[2])
+            self._send_bytes(200, cached[1], cached[2], {"X-Cg-Tier": tier})
             return
         try:
             req = urllib.request.Request(url, headers=hdrs, method="GET")
@@ -56,15 +56,15 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
                 raw = resp.read()
                 ctype = resp.headers.get("Content-Type", "application/json")
                 CACHE[url] = (now, raw, ctype)
-                self._send_bytes(200, raw, ctype)
+                self._send_bytes(200, raw, ctype, {"X-Cg-Tier": tier})
         except urllib.error.HTTPError as e:
             if cached:
-                self._send_bytes(200, cached[1], cached[2])
+                self._send_bytes(200, cached[1], cached[2], {"X-Cg-Tier": tier})
             else:
                 self._send_bytes(e.code, json.dumps({"error": f"Upstream HTTP {e.code}"}).encode())
         except Exception as e:
             if cached:
-                self._send_bytes(200, cached[1], cached[2])
+                self._send_bytes(200, cached[1], cached[2], {"X-Cg-Tier": tier})
             else:
                 self._send_bytes(502, json.dumps({"error": str(e)}).encode())
 
@@ -111,26 +111,27 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
         self._send_bytes(502, last_err)
 
     def do_GET(self):
-        key = (self.headers.get("X-Cg-Key") or os.environ.get("COINGECKO_API_KEY") or "").strip()
-        plan = (self.headers.get("X-Cg-Plan") or os.environ.get("COINGECKO_PLAN") or "demo").strip()
+        user_key = (self.headers.get("X-Cg-Key") or "").strip()
+        key = user_key or (os.environ.get("COINGECKO_API_KEY") or "").strip()
+        plan = ((self.headers.get("X-Cg-Plan") or "demo") if user_key else (os.environ.get("COINGECKO_PLAN") or "demo")).strip()
 
         if self.path.startswith("/api/cg/"):
             rest = self.path[len("/api/cg"):]
             base = "https://pro-api.coingecko.com/api/v3" if (plan == "pro" and key) else "https://api.coingecko.com/api/v3"
-            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.0"}
+            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.5"}
             if key:
                 hdrs["x-cg-pro-api-key" if plan == "pro" else "x-cg-demo-api-key"] = key
-            self._proxy_cached_get(base + rest, hdrs)
+            self._proxy_cached_get(base + rest, hdrs, "pro" if (plan == "pro" and key) else ("demo" if key else "public"))
             return
 
         if self.path.startswith("/api/onchain/"):
             rest = self.path[len("/api/onchain"):]
             use_pro = plan == "pro" and key
             base = "https://pro-api.coingecko.com/api/v3/onchain" if use_pro else "https://api.geckoterminal.com/api/v2"
-            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.0"}
+            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.5"}
             if use_pro:
                 hdrs["x-cg-pro-api-key"] = key
-            self._proxy_cached_get(base + rest, hdrs)
+            self._proxy_cached_get(base + rest, hdrs, "pro" if use_pro else "public")
             return
 
         super().do_GET()

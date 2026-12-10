@@ -15,7 +15,7 @@
     <div class="brand">
       <div class="logo-mark">SL</div>
       <div>
-        <h1>SolLens <span class="badge-live">SOLANA + COINGECKO ONCHAIN</span></h1>
+        <h1>SolLens <span class="badge-live" id="cgTierBadge">SOLANA + COINGECKO ONCHAIN</span></h1>
         <p class="subtitle">Plain-English Pre-Swap Token Safety &amp; Wallet Risk Scanner — Zero Signing</p>
       </div>
     </div>
@@ -86,9 +86,9 @@
           <span class="presets-label">Quick Check:</span>
           <button class="chip" data-mint="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</button>
           <button class="chip" data-mint="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</button>
-          <button class="chip" data-mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC (Stablecoin Check)</button>
+          <button class="chip" data-mint="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC (Stablecoin)</button>
+          <button class="chip" data-mint="2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo">PYUSD (Token-2022!)</button>
           <button class="chip" data-mint="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</button>
-          <button class="chip" data-mint="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</button>
           <button class="chip chip-warn" data-mint="DEMO_RISKY_TOKEN">Simulate Rug-Pull Token</button>
         </div>
       </div>
@@ -109,10 +109,14 @@
         <div class="card score-card">
           <div class="token-header">
             <img id="tkIcon" class="token-icon" alt="" />
-            <div>
-              <h2 id="tkName">—</h2>
+            <div style="flex:1;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                <h2 id="tkName">—</h2>
+                <button class="btn-ghost" id="btnShareLink" style="padding:5px 10px;font-size:11.5px;">Share Audit Link</button>
+              </div>
               <div class="token-meta">
                 <span id="tkSymbol" class="pill">—</span>
+                <span id="tkProgram" class="pill pill-info">SPL</span>
                 <span id="tkMintShort" class="mono muted">—</span>
                 <span id="tkDataSource" class="pill pill-info">—</span>
               </div>
