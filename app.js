@@ -4,16 +4,38 @@
 const DEFAULT_RPCS = [
   "https://api.mainnet-beta.solana.com",
   "https://solana-rpc.publicnode.com",
+  "https://api.mainnet.solana.com",
 ];
 
 const KNOWN_TOKENS = {
   "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN": { id: "jupiter-exchange-solana", symbol: "JUP", name: "Jupiter" },
   "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263": { id: "bonk", symbol: "BONK", name: "Bonk" },
   "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v": { id: "usd-coin", symbol: "USDC", name: "USD Coin" },
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB": { id: "tether", symbol: "USDT", name: "Tether USD" },
   "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo": { id: "paypal-usd", symbol: "PYUSD", name: "PayPal USD" },
   "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm": { id: "dogwifcoin", symbol: "WIF", name: "dogwifhat" },
   "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R": { id: "raydium", symbol: "RAY", name: "Raydium" },
   "So11111111111111111111111111111111111111112": { id: "solana", symbol: "WSOL", name: "Wrapped SOL" },
+};
+
+// Strictly verify regulated stablecoins by canonical Mainnet mint address (never by symbol alone!)
+const CANONICAL_STABLES = new Set([
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // Official Circle USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // Official Tether USDT
+  "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo", // Official PayPal PYUSD (Token-2022)
+]);
+
+// Detect counterfeit tokens impersonating well-known Solana tickers
+const PROTECTED_TICKERS = {
+  USDC: ["EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"],
+  USDT: ["Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB"],
+  PYUSD: ["2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo"],
+  SOL: ["So11111111111111111111111111111111111111112"],
+  WSOL: ["So11111111111111111111111111111111111111112"],
+  JUP: ["JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN"],
+  BONK: ["DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"],
+  WIF: ["EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm"],
+  RAY: ["4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R"],
 };
 
 const FIAT_META = {
@@ -38,6 +60,13 @@ const state = {
 // ---------- Helpers ----------
 const $ = (id) => document.getElementById(id);
 const shortAddr = (a) => (a && a.length > 12 ? `${a.slice(0, 6)}...${a.slice(-4)}` : a || "—");
+const escHtml = (s) => String(s ?? "")
+  .replace(/&/g, "&amp;")
+  .replace(/</g, "&lt;")
+  .replace(/>/g, "&gt;")
+  .replace(/"/g, "&quot;")
+  .replace(/'/g, "&#39;");
+const isBase58Mint = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
 
 function fiatMultiplier() {
   if (state.fiat === "usd") return 1;
@@ -153,29 +182,35 @@ async function onchainFetch(path) {
   const key = `oc:${state.cgPlan}:${path}`;
   const hit = memCache.get(key);
   if (hit && Date.now() - hit.ts < 60_000) return hit.data;
+  if (inFlight.has(key)) return inFlight.get(key);
 
-  if (location.protocol.startsWith("http")) {
-    try {
-      const hdrs = state.cgKey ? { "X-Cg-Plan": state.cgPlan, "X-Cg-Key": state.cgKey } : {};
-      const res = await fetch(`/api/onchain${path}`, { headers: hdrs });
-      if (res.ok) {
-        const tier = res.headers.get("X-Cg-Tier");
-        if (tier === "pro" && $("cgTierBadge")) $("cgTierBadge").textContent = "SOLANA + COINGECKO PRO";
-        const data = await res.json();
-        memCache.set(key, { ts: Date.now(), data });
-        return data;
-      }
-    } catch {}
-  }
-  const usePro = state.cgPlan === "pro" && state.cgKey;
-  const base = usePro ? "https://pro-api.coingecko.com/api/v3/onchain" : "https://api.geckoterminal.com/api/v2";
-  const headers = { Accept: "application/json" };
-  if (usePro) headers["x-cg-pro-api-key"] = state.cgKey;
-  const res = await fetch(`${base}${path}`, { headers });
-  if (!res.ok) throw new Error(`Onchain HTTP ${res.status}`);
-  const data = await res.json();
-  memCache.set(key, { ts: Date.now(), data });
-  return data;
+  const reqPromise = (async () => {
+    if (location.protocol.startsWith("http")) {
+      try {
+        const hdrs = state.cgKey ? { "X-Cg-Plan": state.cgPlan, "X-Cg-Key": state.cgKey } : {};
+        const res = await fetch(`/api/onchain${path}`, { headers: hdrs });
+        if (res.ok) {
+          const tier = res.headers.get("X-Cg-Tier");
+          if (tier === "pro" && $("cgTierBadge")) $("cgTierBadge").textContent = "SOLANA + COINGECKO PRO";
+          const data = await res.json();
+          memCache.set(key, { ts: Date.now(), data });
+          return data;
+        }
+      } catch {}
+    }
+    const usePro = state.cgPlan === "pro" && state.cgKey;
+    const base = usePro ? "https://pro-api.coingecko.com/api/v3/onchain" : "https://api.geckoterminal.com/api/v2";
+    const headers = { Accept: "application/json" };
+    if (usePro) headers["x-cg-pro-api-key"] = state.cgKey;
+    const res = await fetch(`${base}${path}`, { headers });
+    if (!res.ok) throw new Error(`Onchain HTTP ${res.status}`);
+    const data = await res.json();
+    memCache.set(key, { ts: Date.now(), data });
+    return data;
+  })().finally(() => inFlight.delete(key));
+
+  inFlight.set(key, reqPromise);
+  return reqPromise;
 }
 
 // ---------- Live SOL Ticker + Multi-Currency FX ----------
@@ -357,7 +392,18 @@ function scoreTokenAudit(audit) {
   const { mintAuthority, freezeAuthority, t22 } = audit.onChain;
   const { totalLiquidityUsd, buys24h, sells24h, oldestPoolCreated } = audit.dex;
   const { verified } = audit.market;
-  const isStable = ["USDC", "USDT", "PYUSD"].includes(audit.symbol);
+  const isStable = CANONICAL_STABLES.has(audit.mint);
+
+  // 0. Ticker Impersonation / Counterfeit Token Check
+  const officialMints = PROTECTED_TICKERS[audit.symbol];
+  if (officialMints && !officialMints.includes(audit.mint)) {
+    score -= 40;
+    checks.push({
+      title: `Counterfeit "${audit.symbol}" Ticker Detected (Impersonation Risk)`,
+      desc: `Contract ${shortAddr(audit.mint)} is NOT the official ${audit.symbol} mint (${shortAddr(officialMints[0])}). High scam/impersonation risk!`,
+      level: "danger", badge: "FAKE TICKER (-40)",
+    });
+  }
 
   // 1. Mint Authority
   if (!mintAuthority) {
@@ -651,10 +697,10 @@ function renderTokenAudit(audit) {
   $("checksList").innerHTML = res.checks.map((c) => `
     <div class="check-item">
       <div>
-        <div class="check-title">${c.title}</div>
-        <div class="check-desc">${c.desc}</div>
+        <div class="check-title">${escHtml(c.title)}</div>
+        <div class="check-desc">${escHtml(c.desc)}</div>
       </div>
-      <span class="pill pill-${c.level}">${c.badge}</span>
+      <span class="pill pill-${escHtml(c.level)}">${escHtml(c.badge)}</span>
     </div>
   `).join("");
 
@@ -668,13 +714,13 @@ function renderTokenAudit(audit) {
       return `
         <div class="pool-item">
           <div class="pool-top">
-            <strong>${p.name}</strong>
-            <span class="pill pill-info">${p.dex}</span>
+            <strong>${escHtml(p.name)}</strong>
+            <span class="pill pill-info">${escHtml(p.dex)}</span>
           </div>
           <div class="pool-stats">
             <span>Liq: <strong>${fmtMoney(p.liquidityUsd)}</strong></span>
             <span>24h Vol: <strong>${fmtMoney(p.vol24hUsd)}</strong></span>
-            <span>Age: <strong>${pAge}</strong></span>
+            <span>Age: <strong>${escHtml(pAge)}</strong></span>
             <span>24h: <span class="pos">${p.buys}B</span> / <span class="neg">${p.sells}S</span></span>
           </div>
           <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
@@ -708,12 +754,15 @@ async function loadTrendingSolana() {
           ? `<span class="pill pill-warn">Low Liq</span>`
           : `<span class="pill pill-safe">${age.text}</span>`;
 
+      const safeSym = escHtml(tMeta.symbol || (a.name || "").split("/")[0].trim());
+      const safeName = escHtml(a.name || "Solana Pool");
+      const safeMint = escHtml(mint);
       return `
         <div class="trend-card">
           <div class="trend-head">
             <div>
-              <div class="trend-name">${tMeta.symbol || a.name.split("/")[0].trim()}</div>
-              <div class="muted">${a.name}</div>
+              <div class="trend-name">${safeSym}</div>
+              <div class="muted">${safeName}</div>
             </div>
             ${quickFlag}
           </div>
@@ -721,9 +770,9 @@ async function loadTrendingSolana() {
             <div class="trend-stat-box"><span class="kpi-label">Price</span><strong>${fmtMoney(Number(a.base_token_price_usd || 0))}</strong></div>
             <div class="trend-stat-box"><span class="kpi-label">24h Change</span><strong class="${chg >= 0 ? "pos" : "neg"}">${chg >= 0 ? "+" : ""}${chg.toFixed(1)}%</strong></div>
             <div class="trend-stat-box"><span class="kpi-label">DEX Liquidity</span><strong>${fmtMoney(liq)}</strong></div>
-            <div class="trend-stat-box"><span class="kpi-label">24h Buys / Sells</span><strong><span class="pos">${tx.buys || 0}</span> / <span class="neg">${tx.sells || 0}</span></strong></div>
+            <div class="trend-stat-box"><span class="kpi-label">24h Buys / Sells</span><strong><span class="pos">${Number(tx.buys || 0)}</span> / <span class="neg">${Number(tx.sells || 0)}</span></strong></div>
           </div>
-          <button class="btn-primary" data-audit-mint="${mint}" style="width:100%;padding:9px 12px;font-size:13px;">Audit Safety →</button>
+          <button class="btn-primary" data-audit-mint="${safeMint}" style="width:100%;padding:9px 12px;font-size:13px;">Audit Safety →</button>
         </div>
       `;
     }).join("");
@@ -742,6 +791,51 @@ async function loadTrendingSolana() {
   } catch (err) {
     setStatus("trendingStatus", `Could not load trending Solana pools: ${err.message}`, true);
   }
+}
+
+// ---------- Smart Token Query Resolver (Base58 Mint OR Name / Ticker via CoinGecko Onchain Search) ----------
+async function resolveTokenQuery(rawInput) {
+  const q = (rawInput || "").trim();
+  if (!q) throw new Error("Please enter a Solana token mint address or ticker symbol.");
+  if (q === "DEMO_RISKY_TOKEN") return { mint: "DEMO_RISKY_TOKEN", resolvedLabel: null };
+
+  // 1. Instant 0ms match on canonical Solana tickers or names
+  const cleanTicker = q.toUpperCase().replace(/^\$/, "");
+  if (PROTECTED_TICKERS[cleanTicker]) {
+    return { mint: PROTECTED_TICKERS[cleanTicker][0], resolvedLabel: cleanTicker };
+  }
+  for (const [mintAddr, meta] of Object.entries(KNOWN_TOKENS)) {
+    if (meta.name.toLowerCase() === q.toLowerCase()) {
+      return { mint: mintAddr, resolvedLabel: meta.symbol };
+    }
+  }
+
+  // 2. Direct Solana Base58 Mint Address (32-44 chars)
+  if (isBase58Mint(q)) return { mint: q, resolvedLabel: null };
+
+  // 3. Long-Tail Solana Token Discovery via CoinGecko Onchain Pool Search
+  const searchRes = await onchainFetch(`/search/pools?query=${encodeURIComponent(q.replace(/^\$/, ""))}&network=solana`);
+  const pools = searchRes?.data || [];
+  if (!pools.length) {
+    throw new Error(`No Solana DEX token found matching "${q}". Try pasting the exact SPL mint address.`);
+  }
+  const ranked = pools
+    .map((p) => {
+      const a = p.attributes || {};
+      const baseSym = (a.name || "").split("/")[0].trim().toUpperCase();
+      const baseId = p.relationships?.base_token?.data?.id || "";
+      const mint = baseId.replace(/^solana_/, "");
+      const liq = Number(a.reserve_in_usd || 0);
+      const exactSym = baseSym === cleanTicker ? 1 : 0;
+      return { mint, baseSym, liq, exactSym };
+    })
+    .filter((x) => isBase58Mint(x.mint))
+    .sort((a, b) => b.exactSym - a.exactSym || b.liq - a.liq);
+
+  if (!ranked.length) {
+    throw new Error(`Could not resolve a valid Solana SPL mint for "${q}".`);
+  }
+  return { mint: ranked[0].mint, resolvedLabel: ranked[0].baseSym || cleanTicker };
 }
 
 // ---------- Tab 3: Wallet Health Inspector + Read-Only Phantom/Solflare Connect ----------
@@ -768,73 +862,135 @@ async function connectSolanaWallet() {
   }
 }
 
+function renderWalletData(w) {
+  state.lastWallet = w;
+  const solUsdVal = state.solPrices.usd ? w.sol * state.solPrices.usd : null;
+  const totalPortfolioUsd = (solUsdVal || 0) + w.trackedSplUsd;
+
+  $("wlSol").textContent = `${w.sol.toFixed(4)} SOL`;
+  $("wlUsd").textContent = solUsdVal !== null ? fmtMoney(solUsdVal) : "—";
+  if ($("wlTotalUsd")) {
+    $("wlTotalUsd").textContent = (solUsdVal !== null || w.trackedSplUsd > 0) ? fmtMoney(totalPortfolioUsd) : "—";
+  }
+  $("wlCount").textContent = `${w.tokens.length} active (${w.rawAcctCount} total)`;
+
+  const unverifiedCount = w.tokens.filter((t) => !t.verified).length;
+  const badge = $("wlBadge");
+  if (unverifiedCount === 0) {
+    badge.textContent = "CLEAN WALLET"; badge.className = "pill pill-safe";
+    $("wlSummary").textContent = `Wallet holds ${w.sol.toFixed(4)} SOL and ${w.tokens.length} CoinGecko-verified SPL token(s). No unknown dust tokens detected.`;
+  } else {
+    badge.textContent = `${unverifiedCount} UNVERIFIED SPL`; badge.className = "pill pill-warn";
+    $("wlSummary").textContent = `Valued top holdings via CoinGecko Onchain API and flagged ${unverifiedCount} unverified/dust SPL token(s) out of ${w.tokens.length} active balances. Click any row to run a full Mint/Freeze & Token-2022 safety audit.`;
+  }
+
+  $("wlTokens").innerHTML = w.tokens.length ? `
+    <table>
+      <thead><tr><th>Token</th><th>Mint Address</th><th>Balance</th><th>Est. Value</th><th>Status / Action</th></tr></thead>
+      <tbody>
+        ${w.tokens.slice(0, 25).map((t) => {
+          const label = t.symbol ? `${t.symbol}${t.name && t.name !== t.symbol ? ` (${t.name})` : ""}` : "Unknown SPL";
+          const pillCls = t.verified ? "pill-safe" : t.dexListed ? "pill-info" : "pill-warn";
+          const pillTxt = t.verified ? "Verified (Audit →)" : t.dexListed ? "DEX Only (Audit →)" : "Unverified (Audit →)";
+          return `
+            <tr class="clickable" data-inspect-mint="${escHtml(t.mint)}">
+              <td><strong>${escHtml(label)}</strong>${t.isT22 ? ` <span class="pill pill-warn" style="font-size:10px;padding:1px 6px;">T22</span>` : ""}</td>
+              <td class="mono">${escHtml(shortAddr(t.mint))}</td>
+              <td class="mono">${t.amt.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td>
+              <td class="mono"><strong>${t.usdVal !== null ? fmtMoney(t.usdVal) : "—"}</strong></td>
+              <td><span class="pill ${pillCls}">${pillTxt}</span></td>
+            </tr>
+          `;
+        }).join("")}
+      </tbody>
+    </table>
+  ` : `<p class="muted">No active SPL token balances found in this wallet.</p>`;
+
+  $("wlTokens").querySelectorAll("tr[data-inspect-mint]").forEach((row) => {
+    row.addEventListener("click", () => {
+      const mint = row.getAttribute("data-inspect-mint");
+      switchTab("token");
+      $("mintInput").value = mint;
+      runTokenScan(mint);
+    });
+  });
+}
+
 async function inspectWallet(addr) {
-  setStatus("walletStatus", `Fetching live SOL balance & SPL holdings for ${shortAddr(addr)}...`);
+  const cleanAddr = (addr || "").trim();
+  if (!isBase58Mint(cleanAddr)) {
+    return setStatus("walletStatus", "Please paste a valid Solana wallet public key (32–44 base58 characters).", true);
+  }
+  setStatus("walletStatus", `Fetching live SOL balance, SPL/Token-2022 holdings & CoinGecko prices for ${shortAddr(cleanAddr)}...`);
   $("walletResult").classList.add("hidden");
   try {
     const [balRes, tokRes, t22Res] = await Promise.all([
-      solanaRpc("getBalance", [addr]),
+      solanaRpc("getBalance", [cleanAddr]),
       solanaRpc("getTokenAccountsByOwner", [
-        addr,
+        cleanAddr,
         { programId: "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA" },
         { encoding: "jsonParsed" },
       ]).catch(() => ({ value: [] })),
       solanaRpc("getTokenAccountsByOwner", [
-        addr,
+        cleanAddr,
         { programId: "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb" },
         { encoding: "jsonParsed" },
       ]).catch(() => ({ value: [] })),
     ]);
 
     const sol = (balRes.value || 0) / 1e9;
-    const solUsdVal = state.solPrices.usd ? sol * state.solPrices.usd : null;
-    const rawAccts = [...(tokRes.value || []), ...(t22Res.value || [])];
-    const tokens = rawAccts.map((a) => {
+    const splList = (tokRes.value || []).map((a) => ({ a, isT22: false }));
+    const t22List = (t22Res.value || []).map((a) => ({ a, isT22: true }));
+    const rawAcctCount = splList.length + t22List.length;
+
+    // Aggregate balances per mint (handles multiple token accounts for the same mint!)
+    const byMint = new Map();
+    for (const { a, isT22 } of [...splList, ...t22List]) {
       const inf = a.account?.data?.parsed?.info;
       const amt = Number(inf?.tokenAmount?.uiAmount || 0);
       const mint = inf?.mint || "";
-      return { mint, amt, known: KNOWN_TOKENS[mint] };
-    }).filter((t) => t.amt > 0).sort((a, b) => (b.known ? 1 : 0) - (a.known ? 1 : 0) || b.amt - a.amt);
-
-    $("wlSol").textContent = `${sol.toFixed(4)} SOL`;
-    $("wlUsd").textContent = solUsdVal !== null ? fmtMoney(solUsdVal) : "—";
-    $("wlCount").textContent = `${tokens.length} active (${rawAccts.length} total)`;
-
-    const unverifiedCount = tokens.filter((t) => !t.known).length;
-    const badge = $("wlBadge");
-    if (unverifiedCount === 0) {
-      badge.textContent = "CLEAN WALLET"; badge.className = "pill pill-safe";
-      $("wlSummary").textContent = `Wallet holds ${sol.toFixed(4)} SOL and ${tokens.length} known verified SPL token(s). No unknown dust tokens detected.`;
-    } else {
-      badge.textContent = `${unverifiedCount} UNVERIFIED SPL`; badge.className = "pill pill-warn";
-      $("wlSummary").textContent = `Detected ${unverifiedCount} unverified SPL token(s) out of ${tokens.length} active holdings. Click any row to run a full Mint/Freeze & CoinGecko DEX liquidity audit.`;
+      if (!mint || amt <= 0) continue;
+      const prev = byMint.get(mint);
+      if (prev) prev.amt += amt;
+      else byMint.set(mint, { mint, amt, isT22, known: KNOWN_TOKENS[mint] || null });
     }
 
-    $("wlTokens").innerHTML = tokens.length ? `
-      <table>
-        <thead><tr><th>Token</th><th>Mint Address</th><th>Balance</th><th>Action</th></tr></thead>
-        <tbody>
-          ${tokens.slice(0, 20).map((t) => `
-            <tr class="clickable" data-inspect-mint="${t.mint}">
-              <td><strong>${t.known ? `${t.known.symbol} (${t.known.name})` : "Unknown SPL"}</strong></td>
-              <td class="mono">${shortAddr(t.mint)}</td>
-              <td class="mono">${t.amt.toLocaleString("en-US", { maximumFractionDigits: 4 })}</td>
-              <td><span class="pill ${t.known ? "pill-safe" : "pill-warn"}">${t.known ? "Verified" : "Audit →"}</span></td>
-            </tr>
-          `).join("")}
-        </tbody>
-      </table>
-    ` : `<p class="muted">No active SPL token balances found in this wallet.</p>`;
+    const prelim = [...byMint.values()].sort((a, b) => (b.known ? 1 : 0) - (a.known ? 1 : 0) || b.amt - a.amt);
 
-    $("wlTokens").querySelectorAll("tr[data-inspect-mint]").forEach((row) => {
-      row.addEventListener("click", () => {
-        const mint = row.getAttribute("data-inspect-mint");
-        switchTab("token");
-        $("mintInput").value = mint;
-        runTokenScan(mint);
-      });
-    });
+    // Batch-enrich top 25 holdings in 1 CoinGecko Onchain Multi-Token API call!
+    const topMints = prelim.slice(0, 25).map((t) => t.mint);
+    const ocByMint = {};
+    if (topMints.length > 0) {
+      const multi = await onchainFetch(`/networks/solana/tokens/multi/${topMints.join(",")}`).catch(() => null);
+      for (const item of multi?.data || []) {
+        const at = item.attributes || {};
+        if (at.address) {
+          ocByMint[at.address] = {
+            symbol: (at.symbol || "").toUpperCase(),
+            name: at.name || "",
+            priceUsd: at.price_usd ? Number(at.price_usd) : null,
+            cgId: at.coingecko_coin_id || null,
+            liqUsd: Number(at.total_reserve_in_usd || 0),
+          };
+        }
+      }
+    }
 
+    let trackedSplUsd = 0;
+    const enriched = prelim.map((t) => {
+      const oc = ocByMint[t.mint];
+      const symbol = t.known?.symbol || oc?.symbol || "";
+      const name = t.known?.name || oc?.name || "";
+      const verified = Boolean(t.known || oc?.cgId);
+      const dexListed = Boolean(oc && oc.liqUsd > 100);
+      // Avoid spam-token fake-FDV inflation: only count USD value when verified or pool has >= $5k real DEX liquidity
+      const reliablePrice = oc?.priceUsd && (verified || oc.liqUsd >= 5000) ? oc.priceUsd : null;
+      const usdVal = reliablePrice !== null ? t.amt * reliablePrice : null;
+      if (usdVal !== null) trackedSplUsd += usdVal;
+      return { ...t, symbol, name, verified, dexListed, usdVal };
+    }).sort((a, b) => (b.usdVal || -1) - (a.usdVal || -1) || (b.verified ? 1 : 0) - (a.verified ? 1 : 0) || b.amt - a.amt);
+
+    renderWalletData({ addr: cleanAddr, sol, rawAcctCount, tokens: enriched, trackedSplUsd });
     setStatus("walletStatus", "");
     $("walletResult").classList.remove("hidden");
   } catch (err) {
@@ -843,31 +999,43 @@ async function inspectWallet(addr) {
 }
 
 // ---------- Tab 4: Pre-Swap Risk Compare ----------
-async function runCompare() {
-  const mA = $("cmpA").value, mB = $("cmpB").value;
-  setStatus("compareStatus", "Running side-by-side Solana RPC + CoinGecko Onchain comparison...");
-  $("compareResult").classList.add("hidden");
-  try {
-    const [aA, aB] = await Promise.all([fetchTokenAudit(mA), fetchTokenAudit(mB)]);
-    const sA = scoreTokenAudit(aA), sB = scoreTokenAudit(aB);
-    const renderCard = (a, s, tag) => `
+function renderCompareCards(pair) {
+  state.lastCompare = pair;
+  const { aA, aB } = pair;
+  const sA = scoreTokenAudit(aA), sB = scoreTokenAudit(aB);
+  const renderCard = (a, s, tag) => {
+    const isT22 = a.onChain.program === "spl-token-2022";
+    const taxBps = a.onChain.t22?.transferFeeBps || 0;
+    const taxTxt = isT22 ? `${(taxBps / 100).toFixed(2)}% (T22)` : "0% (SPL)";
+    return `
       <div class="card">
         <div class="card-head">
-          <h3>${tag}: ${a.name} (${a.symbol})</h3>
-          <span class="pill" style="background:${s.color}22;color:${s.color}">${s.score}/100 &bull; ${s.label}</span>
+          <h3>${escHtml(tag)}: ${escHtml(a.name)} (${escHtml(a.symbol)})</h3>
+          <span class="pill" style="background:${s.color}22;color:${s.color}">${s.score}/100 &bull; ${escHtml(s.label)}</span>
         </div>
         <div class="kpi-grid" style="grid-template-columns:1fr 1fr;margin-bottom:12px;">
           <div class="kpi"><span class="kpi-label">Price</span><strong class="kpi-val">${fmtMoney(a.market.price)}</strong></div>
           <div class="kpi"><span class="kpi-label">DEX Liquidity</span><strong class="kpi-val">${fmtMoney(a.dex.totalLiquidityUsd)}</strong></div>
           <div class="kpi"><span class="kpi-label">Mint Authority</span><strong class="kpi-val ${a.onChain.mintAuthority ? "neg" : "pos"}">${a.onChain.mintAuthority ? "ACTIVE" : "Renounced"}</strong></div>
           <div class="kpi"><span class="kpi-label">Freeze Authority</span><strong class="kpi-val ${a.onChain.freezeAuthority ? "neg" : "pos"}">${a.onChain.freezeAuthority ? "ACTIVE" : "Disabled"}</strong></div>
-          <div class="kpi"><span class="kpi-label">Pool Age</span><strong class="kpi-val">${s.age.text}</strong></div>
-          <div class="kpi"><span class="kpi-label">24h Buys / Sells</span><strong class="kpi-val">${a.dex.buys24h} / ${a.dex.sells24h}</strong></div>
+          <div class="kpi"><span class="kpi-label">Transfer Tax</span><strong class="kpi-val ${taxBps > 0 ? "neg" : "pos"}">${escHtml(taxTxt)}</strong></div>
+          <div class="kpi"><span class="kpi-label">Pool Age &bull; 24h B/S</span><strong class="kpi-val">${escHtml(s.age.text)} &bull; ${a.dex.buys24h}/${a.dex.sells24h}</strong></div>
         </div>
-        <p class="verdict-box">${s.bannerTitle}</p>
+        <p class="verdict-box">${escHtml(s.bannerTitle)}</p>
       </div>
     `;
-    $("compareResult").innerHTML = renderCard(aA, sA, "Token A") + renderCard(aB, sB, "Token B");
+  };
+  $("compareResult").innerHTML = renderCard(aA, sA, "Token A") + renderCard(aB, sB, "Token B");
+}
+
+async function runCompare() {
+  const rawA = $("cmpA").value, rawB = $("cmpB").value;
+  setStatus("compareStatus", "Resolving tokens & running side-by-side Solana RPC + CoinGecko Onchain comparison...");
+  $("compareResult").classList.add("hidden");
+  try {
+    const [rA, rB] = await Promise.all([resolveTokenQuery(rawA), resolveTokenQuery(rawB)]);
+    const [aA, aB] = await Promise.all([fetchTokenAudit(rA.mint), fetchTokenAudit(rB.mint)]);
+    renderCompareCards({ aA, aB });
     setStatus("compareStatus", "");
     $("compareResult").classList.remove("hidden");
   } catch (err) {
@@ -882,13 +1050,18 @@ function switchTab(name) {
   if (name === "trending" && !state.trendingLoaded) loadTrendingSolana();
 }
 
-async function runTokenScan(mint) {
-  const clean = (mint || "").trim();
-  if (!clean) return setStatus("tokenStatus", "Please paste a Solana SPL Token Mint address.", true);
+async function runTokenScan(mintOrQuery) {
+  const clean = (mintOrQuery || "").trim();
+  if (!clean) return setStatus("tokenStatus", "Please paste a Solana token address or type a token name / ticker.", true);
   $("btnScanToken").disabled = true;
-  setStatus("tokenStatus", `Checking ${shortAddr(clean)} on Solana RPC + CoinGecko Onchain API...`);
+  setStatus("tokenStatus", `Checking "${shortAddr(clean)}" on Solana RPC + CoinGecko Onchain API...`);
   try {
-    const audit = await fetchTokenAudit(clean);
+    const { mint, resolvedLabel } = await resolveTokenQuery(clean);
+    if (mint !== clean && mint !== "DEMO_RISKY_TOKEN") {
+      $("mintInput").value = mint;
+      setStatus("tokenStatus", `Resolved "${clean}" → ${resolvedLabel ? `${resolvedLabel} ` : ""}(${shortAddr(mint)}). Auditing safety...`);
+    }
+    const audit = await fetchTokenAudit(mint);
     renderTokenAudit(audit);
     setStatus("tokenStatus", "");
   } catch (err) {
@@ -907,6 +1080,8 @@ document.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem("sollens_fiat", state.fiat);
     renderSolTicker();
     if (state.lastAudit) renderTokenAudit(state.lastAudit);
+    if (state.lastWallet) renderWalletData(state.lastWallet);
+    if (state.lastCompare) renderCompareCards(state.lastCompare);
     if (state.trendingLoaded) loadTrendingSolana();
   });
 
@@ -925,15 +1100,41 @@ document.addEventListener("DOMContentLoaded", () => {
   );
 
   $("btnScanWallet").addEventListener("click", () => { const a = $("walletInput").value.trim(); if (a) inspectWallet(a); });
+  $("walletInput").addEventListener("keydown", (e) => { if (e.key === "Enter") { const a = $("walletInput").value.trim(); if (a) inspectWallet(a); } });
   document.querySelectorAll(".chip[data-addr]").forEach((btn) =>
     btn.addEventListener("click", () => { $("walletInput").value = btn.dataset.addr; inspectWallet(btn.dataset.addr); })
   );
 
   $("btnCompare").addEventListener("click", runCompare);
+  $("cmpA").addEventListener("keydown", (e) => { if (e.key === "Enter") runCompare(); });
+  $("cmpB").addEventListener("keydown", (e) => { if (e.key === "Enter") runCompare(); });
+  document.querySelectorAll(".chip[data-cmp-a]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      $("cmpA").value = btn.getAttribute("data-cmp-a");
+      $("cmpB").value = btn.getAttribute("data-cmp-b");
+      runCompare();
+    })
+  );
 
-  // 1-Click Shareable Audit Link
+  // 1-Click "Compare vs USDC" from current Token Safety Audit
+  if ($("btnCompareCurrent")) {
+    $("btnCompareCurrent").addEventListener("click", () => {
+      const target = state.lastAudit?.mint === "RugDemo9xK2pL4mN8vQ1zW7cR3tY5uH6bF8dS2eA1pX"
+        ? "DEMO_RISKY_TOKEN"
+        : (state.lastAudit?.mint || $("mintInput").value.trim());
+      if (!target) return;
+      switchTab("compare");
+      $("cmpA").value = "USDC";
+      $("cmpB").value = target;
+      runCompare();
+    });
+  }
+
+  // 1-Click Shareable Audit Link (?mint=...)
   $("btnShareLink").addEventListener("click", async () => {
-    const mint = state.lastAudit?.mint || $("mintInput").value.trim();
+    const mint = state.lastAudit?.mint === "RugDemo9xK2pL4mN8vQ1zW7cR3tY5uH6bF8dS2eA1pX"
+      ? "DEMO_RISKY_TOKEN"
+      : (state.lastAudit?.mint || $("mintInput").value.trim());
     if (!mint) return;
     const baseUrl = location.origin.startsWith("http") ? `${location.origin}${location.pathname}` : "https://sollens-scanner.vercel.app/";
     const shareUrl = `${baseUrl}?mint=${encodeURIComponent(mint)}`;
@@ -945,6 +1146,23 @@ document.addEventListener("DOMContentLoaded", () => {
       window.prompt("Copy shareable SolLens audit link:", shareUrl);
     }
   });
+
+  // 1-Click Shareable Wallet Link (?wallet=...)
+  if ($("btnShareWallet")) {
+    $("btnShareWallet").addEventListener("click", async () => {
+      const addr = state.lastWallet?.addr || $("walletInput").value.trim();
+      if (!addr) return;
+      const baseUrl = location.origin.startsWith("http") ? `${location.origin}${location.pathname}` : "https://sollens-scanner.vercel.app/";
+      const shareUrl = `${baseUrl}?wallet=${encodeURIComponent(addr)}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        $("btnShareWallet").textContent = "Link Copied! ✓";
+        setTimeout(() => { $("btnShareWallet").textContent = "Share Wallet Link"; }, 2200);
+      } catch {
+        window.prompt("Copy shareable SolLens wallet link:", shareUrl);
+      }
+    });
+  }
 
   // API Settings Modal
   $("btnApiSettings").addEventListener("click", () => {
@@ -984,9 +1202,11 @@ document.addEventListener("DOMContentLoaded", () => {
     runTokenScan(startMint);
   }
 
-  // Optional 105-second CoinGecko Long Tail Hackathon Auto-Demo (?demo=2)
+  // Optional Auto-Demos (?demo=2 CoinGecko 105s, ?demo=3 Race Update #2 60s)
   if (urlParams.get("demo") === "2") {
     initHackathonDemo();
+  } else if (urlParams.get("demo") === "3") {
+    initRaceUpdate2Demo();
   }
 });
 
@@ -1136,6 +1356,122 @@ function initHackathonDemo() {
   }
 
   document.getElementById("btnStartDemo2").addEventListener("click", runChoreography);
+  document.addEventListener("keydown", (e) => {
+    if (!started && e.code === "Space") { e.preventDefault(); runChoreography(); }
+  });
+}
+
+function initRaceUpdate2Demo() {
+  // Staggered pre-warm for instant clicks during 60s Race Update #2 recording
+  setTimeout(() => fetchTokenAudit("2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo").catch(() => {}), 1500);
+  setTimeout(() => onchainFetch("/networks/solana/trending_pools?include=base_token&page=1").catch(() => {}), 3800);
+
+  const subs = [
+    [500,   9000,  "Hey builders! Race Update #2 for SolLens — since Update #1, I deployed live on Vercel and shipped our Token-2022 milestone!"],
+    [9300,  20800, "SolLens now inspects live Solana Token-2022 extensions — here PayPal USD shows 0% Transfer Fee, regulated Permanent Delegate, and 3 live Orca pools."],
+    [21100, 32000, "On a malicious Token-2022 mint, SolLens flags a hidden 10% Transfer Tax and active Permanent Delegate before a beginner ever swaps."],
+    [32300, 44000, "Real bug I hit in production: CoinGecko Pro threw HTTP 400 because a default browser header overrode our Vercel Pro env config — fixed cleanly!"],
+    [44300, 52800, "Builder lesson: never let default client headers override server env secrets. I also added 1-click Share Audit Links for any Solana mint."],
+    [53100, 60000, "Next up: joining the Dec 21 Solscan API workshop to add wallet trade history. Try it live at sollens-scanner.vercel.app! @SuperteamVN @solana"],
+  ];
+
+  const overlay = document.createElement("div");
+  overlay.className = "demo-overlay";
+  overlay.innerHTML = `
+    <div class="demo-box">
+      <h2>SolLens v2.5 — Race Update #2 Auto-Demo (60 Detik)</h2>
+      <p>
+        1. Tekan <strong>F11</strong> agar Chrome Fullscreen.<br/>
+        2. Klik <strong>REC</strong> di Filmora (Webcam &amp; Mic OFF).<br/>
+        3. Tekan <strong>SPASI</strong> — lepas tangan 60 detik! Otomatis demo <strong>PYUSD Token-2022 → Rug Tax 10% → Trending Solana → Share Audit Link</strong> + subtitle Inggris sinkron!
+      </p>
+      <label class="demo-opts">
+        <input type="checkbox" id="chkDemoSubs3" checked />
+        <span>Tampilkan subtitle Inggris otomatis di layar (sinkron pas 60 detik)</span>
+      </label>
+      <button class="btn-primary btn-lg" id="btnStartDemo3" style="width:100%;">Mulai Race Update #2 — 60 Detik (SPASI)</button>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const subBar = document.createElement("div");
+  subBar.className = "demo-sub-bar";
+  subBar.innerHTML = `<span class="demo-sub-pill" id="demoSubText3"></span>`;
+  document.body.appendChild(subBar);
+
+  let started = false;
+  const clearHi = () => document.querySelectorAll(".demo-highlight").forEach((el) => el.classList.remove("demo-highlight"));
+  const hi = (sel) => { clearHi(); const el = document.querySelector(sel); if (el) el.classList.add("demo-highlight"); };
+
+  function runChoreography() {
+    if (started) return;
+    started = true;
+    const showSubs = document.getElementById("chkDemoSubs3").checked;
+    overlay.remove();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    if (showSubs) {
+      subs.forEach(([sMs, eMs, text]) => {
+        setTimeout(() => { document.getElementById("demoSubText3").textContent = text; subBar.classList.add("visible"); }, sMs);
+        setTimeout(() => { subBar.classList.remove("visible"); }, eMs);
+      });
+    }
+
+    // 0:00 - 0:09: Intro on JUP live dashboard + highlight badge
+    setTimeout(() => hi("#cgTierBadge"), 1200);
+    setTimeout(() => hi("#consumerBanner"), 5000);
+
+    // 0:09.3 - 0:20.8: PYUSD Token-2022 live scan!
+    setTimeout(() => {
+      clearHi();
+      $("mintInput").value = "2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo";
+      runTokenScan("2b1kV6DkPAnxd5ixfnxCpjxmKwqjjaYmCZfHsFu24GXo");
+    }, 9300);
+    setTimeout(() => { hi("#tkProgram"); }, 11800);
+    setTimeout(() => { hi(".checks-card"); window.scrollTo({ top: 300, behavior: "smooth" }); }, 14500);
+
+    // 0:21.1 - 0:32.0: Simulate Rug-Pull Token (Token-2022 10% Transfer Tax + Permanent Delegate!)
+    setTimeout(() => {
+      clearHi();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      $("mintInput").value = "DEMO_RISKY_TOKEN";
+      runTokenScan("DEMO_RISKY_TOKEN");
+    }, 21100);
+    setTimeout(() => { hi(".checks-card"); window.scrollTo({ top: 320, behavior: "smooth" }); }, 24000);
+
+    // 0:32.3 - 0:44.0: Trending on Solana (live CoinGecko Onchain pools while explaining Pro HTTP 400 bug fix!)
+    setTimeout(() => {
+      clearHi();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      switchTab("trending");
+    }, 32300);
+    setTimeout(() => { window.scrollTo({ top: 220, behavior: "smooth" }); }, 38000);
+
+    // 0:44.3 - 0:52.8: Back to JUP + highlight Share Audit Link button!
+    setTimeout(() => {
+      clearHi();
+      switchTab("token");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      $("mintInput").value = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+      runTokenScan("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
+    }, 44300);
+    setTimeout(() => { hi("#btnShareLink"); }, 47500);
+
+    // 0:53.1 - 1:00.0: Clean closing shot
+    setTimeout(() => { clearHi(); hi("#consumerBanner"); }, 53500);
+
+    // 1:00.3: Done toast
+    setTimeout(() => {
+      clearHi();
+      subBar.classList.remove("visible");
+      const toast = document.createElement("div");
+      toast.className = "demo-done-toast";
+      toast.textContent = "RACE UPDATE #2 SELESAI (60d) — Tekan F9 untuk Stop Filmora!";
+      document.body.appendChild(toast);
+    }, 60300);
+  }
+
+  document.getElementById("btnStartDemo3").addEventListener("click", runChoreography);
   document.addEventListener("keydown", (e) => {
     if (!started && e.code === "Space") { e.preventDefault(); runChoreography(); }
   });

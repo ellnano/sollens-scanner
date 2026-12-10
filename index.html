@@ -78,7 +78,7 @@
             type="text"
             id="mintInput"
             class="input input-lg"
-            placeholder="Paste any Solana token address to check if it's safe to swap..."
+            placeholder="Paste any Solana token address OR type a name / ticker (e.g. ORCA, POPCAT, PYUSD)..."
           />
           <button class="btn-primary btn-lg" id="btnScanToken">Check Safety</button>
         </div>
@@ -112,7 +112,10 @@
             <div style="flex:1;">
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
                 <h2 id="tkName">—</h2>
-                <button class="btn-ghost" id="btnShareLink" style="padding:5px 10px;font-size:11.5px;">Share Audit Link</button>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <button class="btn-ghost" id="btnCompareCurrent" style="padding:5px 10px;font-size:11.5px;">Compare vs USDC</button>
+                  <button class="btn-ghost" id="btnShareLink" style="padding:5px 10px;font-size:11.5px;">Share Audit Link</button>
+                </div>
               </div>
               <div class="token-meta">
                 <span id="tkSymbol" class="pill">—</span>
@@ -256,9 +259,12 @@
         <div class="card">
           <div class="card-head">
             <h3>Wallet Health Overview</h3>
-            <span id="wlBadge" class="pill">—</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span id="wlBadge" class="pill">—</span>
+              <button class="btn-ghost" id="btnShareWallet" style="padding:5px 10px;font-size:11.5px;">Share Wallet Link</button>
+            </div>
           </div>
-          <div class="kpi-grid">
+          <div class="kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));">
             <div class="kpi">
               <span class="kpi-label">SOL Balance</span>
               <strong id="wlSol" class="kpi-val">—</strong>
@@ -266,6 +272,10 @@
             <div class="kpi">
               <span class="kpi-label">SOL Value</span>
               <strong id="wlUsd" class="kpi-val">—</strong>
+            </div>
+            <div class="kpi">
+              <span class="kpi-label">Tracked Portfolio (SOL + SPL)</span>
+              <strong id="wlTotalUsd" class="kpi-val">—</strong>
             </div>
             <div class="kpi">
               <span class="kpi-label">SPL Token Accounts</span>
@@ -288,29 +298,34 @@
     <!-- TAB 4: PRE-SWAP RISK COMPARE -->
     <section id="tab-compare" class="tab-panel">
       <div class="search-card">
+        <datalist id="cmpTokenPresets">
+          <option value="USDC">USDC — Official Circle Stablecoin</option>
+          <option value="PYUSD">PYUSD — PayPal USD (Token-2022)</option>
+          <option value="JUP">JUP — Jupiter Exchange</option>
+          <option value="BONK">BONK</option>
+          <option value="WIF">WIF — dogwifhat</option>
+          <option value="RAY">RAY — Raydium</option>
+          <option value="ORCA">ORCA</option>
+          <option value="DEMO_RISKY_TOKEN">Simulated High-Risk Rug Token (10% Tax)</option>
+        </datalist>
         <div class="compare-inputs">
           <div>
-            <label class="field-label">Token A (Selling / Base)</label>
-            <select id="cmpA" class="input">
-              <option value="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</option>
-              <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</option>
-              <option value="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</option>
-              <option value="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</option>
-              <option value="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</option>
-            </select>
+            <label class="field-label" for="cmpA">Token A (Selling / Base — Any Mint or Ticker)</label>
+            <input type="text" id="cmpA" list="cmpTokenPresets" class="input" value="USDC" placeholder="Any Solana mint or ticker (e.g. USDC)" />
           </div>
           <div class="vs-pill">VS</div>
           <div>
-            <label class="field-label">Token B (Buying / Target)</label>
-            <select id="cmpB" class="input">
-              <option value="DEMO_RISKY_TOKEN">Simulated High-Risk Rug Token</option>
-              <option value="JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN">JUP (Jupiter)</option>
-              <option value="DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263">BONK</option>
-              <option value="EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm">WIF</option>
-              <option value="4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R">RAY</option>
-            </select>
+            <label class="field-label" for="cmpB">Token B (Buying / Target — Any Mint or Ticker)</label>
+            <input type="text" id="cmpB" list="cmpTokenPresets" class="input" value="DEMO_RISKY_TOKEN" placeholder="Paste any long-tail mint or ticker (e.g. ORCA)" />
           </div>
           <button class="btn-primary btn-lg" id="btnCompare">Compare Risk</button>
+        </div>
+        <div class="presets">
+          <span class="presets-label">Quick Pairs:</span>
+          <button class="chip" data-cmp-a="USDC" data-cmp-b="DEMO_RISKY_TOKEN">USDC vs Rug Simulation</button>
+          <button class="chip" data-cmp-a="USDC" data-cmp-b="PYUSD">USDC vs PYUSD (Token-2022)</button>
+          <button class="chip" data-cmp-a="JUP" data-cmp-b="ORCA">JUP vs ORCA</button>
+          <button class="chip" data-cmp-a="BONK" data-cmp-b="WIF">BONK vs WIF</button>
         </div>
       </div>
 

@@ -5,6 +5,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 RPC_UPSTREAMS = [
     "https://api.mainnet-beta.solana.com",
     "https://solana-rpc.publicnode.com",
+    "https://api.mainnet.solana.com",
 ]
 CACHE = {}  # url -> (timestamp, body_bytes, content_type)
 TTL = 75
@@ -81,16 +82,36 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
         last_err = b'{"error":{"message":"All upstream RPCs failed"}}'
         for url in urls:
             try:
+                is_publicnode = "publicnode.com" in url
+                hdrs = (
+                    {
+                        "Content-Type": "application/json",
+                        "User-Agent": "Mozilla/5.0 (compatible; SolLens/2.6)",
+                        "Origin": "https://sollens-scanner.vercel.app",
+                    }
+                    if is_publicnode
+                    else {
+                        "Content-Type": "application/json",
+                        "User-Agent": "SolLens/2.6",
+                    }
+                )
                 req = urllib.request.Request(
                     url,
                     data=body,
-                    headers={"Content-Type": "application/json", "User-Agent": "SolLens/2.0"},
+                    headers=hdrs,
                     method="POST",
                 )
                 with urllib.request.urlopen(req, timeout=10) as resp:
                     raw = resp.read()
                     parsed = json.loads(raw)
-                    if "error" in parsed and "blocked" in str(parsed["error"]).lower():
+                    if "error" in parsed:
+                        err_obj = parsed.get("error") or {}
+                        if isinstance(err_obj, dict) and err_obj.get("code") == -32602:
+                            self._send_bytes(
+                                200, raw, "application/json",
+                                {"X-Rpc-Upstream": urllib.parse.urlparse(url).hostname or "solana-rpc"},
+                            )
+                            return
                         last_err = raw
                         continue
                     self._send_bytes(

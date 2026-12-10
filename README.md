@@ -17,14 +17,15 @@ This project was designed, built from scratch, and shipped starting **December 8
 ---
 
 ## Key Features
-- **Plain-English "Safe to Swap?" Consumer Verdict:** Translates complex on-chain flags into a clear traffic-light banner (`YES`, `CAUTION`, `NO — High Rug-Pull Risk`) with zero crypto jargon.
+- **Search by Any Token Name, Ticker, or Mint Address:** Type any long-tail Solana token name or ticker (e.g. `ORCA`, `POPCAT`, `PYUSD`, `JUP`) or paste a 44-character SPL mint address — SolLens resolves the highest-liquidity Solana pool via CoinGecko Onchain Search automatically.
+- **Plain-English "Safe to Swap?" Consumer Verdict + Anti-Spoofing Guard:** Translates complex on-chain flags into a clear traffic-light banner (`YES`, `CAUTION`, `NO — High Rug-Pull Risk`), strictly verifies regulated stablecoins (`USDC`, `USDT`, `PYUSD`) by canonical Mainnet contract address, and flags counterfeit ticker impersonation (`FAKE TICKER`).
 - **Live Onchain Solana DEX Liquidity & Pool Age:** Displays top Solana DEX pools (Raydium, Orca, Meteora, etc.), total DEX liquidity, pool age warnings (`< 3 days` flagged as brand-new pool risk), and a **24h Buy vs Sell Pressure** bar.
 - **Trending on Solana (1-Click Safety Triage):** Streams live trending Solana pools from CoinGecko Onchain API with 1-click **"Audit Safety →"** on every token.
-- **Read-Only Wallet Health Inspector + Phantom/Solflare Connect:** Connect Phantom or Solflare (read-only, zero signing) or paste any public Solana address to value SOL in your local currency and audit every SPL token holding in 1 click.
-- **Pre-Swap Risk Compare:** Compare two tokens side-by-side (Mint/Freeze authority, DEX liquidity, pool age, 24h buy/sell pressure) before confirming a swap.
+- **Read-Only Wallet Health Inspector + Multi-Token Valuation:** Connect Phantom or Solflare (read-only, zero signing) or paste any public Solana address to value SOL + top 25 SPL/Token-2022 holdings in 1 batch CoinGecko Onchain call, flag unverified airdrop dust, and audit any token in 1 click.
+- **Any-Token Pre-Swap Risk Compare:** Compare *any* two long-tail Solana tokens side-by-side (by mint address or ticker symbol, or 1-click **"Compare vs USDC"**) across Mint/Freeze authority, Token-2022 transfer tax, DEX liquidity, pool age, and 24h buy/sell pressure.
 - **Token-2022 Security Extension Audit (`spl-token-2022`):** Detects Token-2022 transfer fee taxes (`transferFeeConfig`), `permanentDelegate` (ability to pull/burn holder tokens without consent), `transferHook` programs, `nonTransferable` locks, and on-chain `tokenMetadata` (including PayPal USD `PYUSD` support and Token-2022 wallet holdings).
-- **1-Click Shareable Audit Links:** Share any token or wallet check via `?mint=<MINT>` or `?wallet=<ADDRESS>` directly with friends before swapping.
-- **Multi-Currency Fiat Switcher (`USD / IDR / EUR / SGD`):** Live FX conversion powered by CoinGecko `/simple/price`.
+- **1-Click Shareable Audit & Wallet Links:** Share any token or wallet check via `?mint=<MINT>` or `?wallet=<ADDRESS>` directly with friends before swapping.
+- **Multi-Currency Fiat Switcher (`USD / IDR / EUR / SGD`):** Live FX conversion powered by CoinGecko `/simple/price` across token audits, trending pools, wallet portfolios, and comparisons.
 
 ---
 
@@ -37,6 +38,8 @@ CoinGecko data drives the core risk scoring, trending discovery, and consumer pr
 | `GET /api/v3/coins/solana/contract/{mint}` & `/coins/{id}` | Market verification status, live price, 24h change, market cap, 24h volume, token icon, and 7-day sparkline. |
 | `GET /api/v3/coins/{id}/market_chart?vs_currency=usd&days=7` | 7-day historical SVG price chart fallback. |
 | `GET /onchain/networks/solana/tokens/{mint}?include=top_pools` *(Pro `/api/v3/onchain/...` or public GeckoTerminal v2)* | Live Solana DEX liquidity depth, top pools, pool creation timestamps (Pool Age risk check), and 24h Buy vs Sell trade counts. |
+| `GET /onchain/search/pools?query={query}&network=solana` | Resolves plain-English token names and ticker symbols (e.g. `ORCA`, `POPCAT`) to their highest-liquidity Solana Mainnet SPL mint address. |
+| `GET /onchain/networks/solana/tokens/multi/{addresses}` | Batch-enriches up to 25 SPL & Token-2022 wallet holdings in a single request with live USD prices, token symbols, names, liquidity depth, and CoinGecko verification status. |
 | `GET /onchain/networks/solana/trending_pools?include=base_token&page=1` | Powers the **Trending on Solana** live discovery tab with 1-click safety audits. |
 
 Supports **CoinGecko Analyst / Pro API Keys** (`pro-api.coingecko.com`) via environment variables (`.env` / Vercel) or optional in-browser **API Key** settings modal, and works out-of-the-box with public endpoints.

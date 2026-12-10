@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.env
+.env.local
+PROJECT_NOTES.md
+VIDEO_GUIDE_FILMORA.md
+subtitles_en.srt
+subtitles_v2_en.srt
+subtitles_update2_en.srt
+voiceover_en.mp3
+voiceover_v2_en.mp3
+voiceover_update2_en.mp3
+SolLens.mp4
