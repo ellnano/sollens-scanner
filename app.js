@@ -1,4 +1,4 @@
-// SolLens v2 — Plain-English Solana Pre-Swap Safety & Wallet Inspector
+// SolLens v2.7 — Plain-English Solana Pre-Swap Safety & Wallet Inspector
 // Powered by Solana Mainnet RPC + CoinGecko Market & Onchain Solana DEX APIs.
 
 const DEFAULT_RPCS = [
@@ -67,6 +67,22 @@ const escHtml = (s) => String(s ?? "")
   .replace(/"/g, "&quot;")
   .replace(/'/g, "&#39;");
 const isBase58Mint = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+
+// Detect invisible Unicode, fake verification badges, or mixed-script homoglyph spoofing
+function detectSuspiciousChars(name, symbol) {
+  const combined = `${name || ""} ${symbol || ""}`;
+  const reasons = [];
+  if (/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/.test(combined)) {
+    reasons.push("hidden zero-width/directional Unicode characters");
+  }
+  if (/[✅☑✔✓🛡🔒💎⭐🏆]/u.test(combined)) {
+    reasons.push("spoofed verification/trust badge symbols");
+  }
+  if (/[A-Za-z]/.test(combined) && /[\u0400-\u04FF\u0370-\u03FF]/.test(combined)) {
+    reasons.push("mixed Latin + Cyrillic/Greek homoglyph letters");
+  }
+  return reasons;
+}
 
 function fiatMultiplier() {
   if (state.fiat === "usd") return 1;
@@ -243,7 +259,7 @@ async function loadSolTicker() {
 function getSimulatedRugAudit() {
   return {
     mint: "RugDemo9xK2pL4mN8vQ1zW7cR3tY5uH6bF8dS2eA1pX",
-    name: "MoonSafeInu (Simulated Rug-Pull)",
+    name: "MoonSafeInu ✅ (Simulated Rug-Pull)",
     symbol: "RUGSIM",
     icon: "",
     source: "Education Simulation",
@@ -394,7 +410,7 @@ function scoreTokenAudit(audit) {
   const { verified } = audit.market;
   const isStable = CANONICAL_STABLES.has(audit.mint);
 
-  // 0. Ticker Impersonation / Counterfeit Token Check
+  // 0. Ticker Impersonation & Unicode/Spoof Metadata Check
   const officialMints = PROTECTED_TICKERS[audit.symbol];
   if (officialMints && !officialMints.includes(audit.mint)) {
     score -= 40;
@@ -402,6 +418,21 @@ function scoreTokenAudit(audit) {
       title: `Counterfeit "${audit.symbol}" Ticker Detected (Impersonation Risk)`,
       desc: `Contract ${shortAddr(audit.mint)} is NOT the official ${audit.symbol} mint (${shortAddr(officialMints[0])}). High scam/impersonation risk!`,
       level: "danger", badge: "FAKE TICKER (-40)",
+    });
+  }
+  const spoofReasons = detectSuspiciousChars(audit.name, audit.symbol);
+  if (spoofReasons.length > 0) {
+    score -= 22;
+    checks.push({
+      title: "Suspicious Unicode / Spoofed Token Metadata",
+      desc: `Detected ${spoofReasons.join(" and ")} in token name/symbol — common scam trick to mimic verified badges or bypass filters.`,
+      level: "danger", badge: "SPOOF CHARS (-22)",
+    });
+  } else {
+    checks.push({
+      title: "Clean Token Metadata (No Spoof Characters)",
+      desc: "No hidden zero-width Unicode, fake checkmark emojis, or homoglyph spoofing detected in token name or ticker.",
+      level: "safe", badge: "CLEAN",
     });
   }
 
@@ -415,8 +446,8 @@ function scoreTokenAudit(audit) {
   } else if (isStable) {
     score -= 6;
     checks.push({
-      title: "Regulated Stablecoin Issuer Mint",
-      desc: `Controlled by regulated issuer (${shortAddr(mintAuthority)}) — normal for fiat-backed stablecoins.`,
+      title: "Regulated Stablecoin / RWA Issuer Mint",
+      desc: `Controlled by regulated issuer (${shortAddr(mintAuthority)}) — normal for fiat-backed stablecoins and tokenized RWA/stocks, but high-risk on memecoins.`,
       level: "warn", badge: "ISSUER (-6)",
     });
   } else {
@@ -439,7 +470,7 @@ function scoreTokenAudit(audit) {
     score -= 6;
     checks.push({
       title: "Regulated Issuer Freeze Authority",
-      desc: `Compliance freeze enabled (${shortAddr(freezeAuthority)}) — standard for USDC/USDT.`,
+      desc: `Compliance freeze enabled (${shortAddr(freezeAuthority)}) — standard for regulated stablecoins (USDC/USDT/PYUSD) & RWA tokens.`,
       level: "warn", badge: "ISSUER (-6)",
     });
   } else {
@@ -530,6 +561,27 @@ function scoreTokenAudit(audit) {
     });
   }
 
+  // 3B. Liquidity-to-Market-Cap Ratio (inspired by Solscan Token Risk Signal)
+  // Avoid false-positive penalty on CEX-dominant blue-chips ($2M+ verified DEX liquidity)
+  const mcapVal = audit.market.mcap;
+  const liqMcapRatio = (mcapVal && mcapVal > 0 && totalLiquidityUsd > 0) ? (totalLiquidityUsd / mcapVal) * 100 : null;
+  if (!isStable && liqMcapRatio !== null && mcapVal >= 50_000) {
+    if (liqMcapRatio < 1.0 && !(verified && totalLiquidityUsd >= 2_000_000)) {
+      score -= 10;
+      checks.push({
+        title: `Thin Liquidity vs Market Cap (${liqMcapRatio.toFixed(2)}%)`,
+        desc: `DEX liquidity is under 1% of Market Cap/FDV — exit liquidity is fragile relative to valuation.`,
+        level: "warn", badge: "THIN RATIO (-10)",
+      });
+    } else if (liqMcapRatio >= 2.0) {
+      checks.push({
+        title: `Healthy Liquidity-to-MCap Ratio (${liqMcapRatio.toFixed(1)}%)`,
+        desc: `Strong DEX pool backing (${liqMcapRatio.toFixed(1)}% of Market Cap) supports cleaner swap execution.`,
+        level: "safe", badge: "HEALTHY",
+      });
+    }
+  }
+
   // 4. Pool Age (CoinGecko Onchain — avoid false-positive on blue-chip tokens with newly rotated pools)
   const age = fmtAge(oldestPoolCreated);
   if (age.days !== null) {
@@ -597,7 +649,7 @@ function scoreTokenAudit(audit) {
     bannerSub = "Some caution flags detected (new pool, unlisted contract, or moderate liquidity). Only swap small amounts you can afford to lose.";
   }
 
-  return { score, level, label, color, icon, bannerTitle, bannerSub, checks, age };
+  return { score, level, label, color, icon, bannerTitle, bannerSub, checks, age, liqMcapRatio };
 }
 
 // ---------- Sparkline SVG ----------
@@ -685,6 +737,14 @@ function renderTokenAudit(audit) {
   $("mkCap").textContent = fmtMoney(audit.market.mcap);
   $("mkVol").textContent = fmtMoney(audit.market.vol24h);
   $("mkDexLiq").textContent = fmtMoney(audit.dex.totalLiquidityUsd);
+  if ($("mkLiqRatio")) {
+    $("mkLiqRatio").textContent = res.liqMcapRatio !== null ? `${res.liqMcapRatio.toFixed(res.liqMcapRatio < 1 ? 2 : 1)}% of MCap` : "";
+  }
+  if ($("btnSolscanToken")) {
+    const isDemo = audit.mint === "RugDemo9xK2pL4mN8vQ1zW7cR3tY5uH6bF8dS2eA1pX";
+    $("btnSolscanToken").classList.toggle("hidden", isDemo);
+    if (!isDemo) $("btnSolscanToken").href = `https://solscan.io/token/${encodeURIComponent(audit.mint)}`;
+  }
   $("mkPoolAge").textContent = res.age.text;
 
   const sp = audit.market.sparkline;
@@ -864,6 +924,9 @@ async function connectSolanaWallet() {
 
 function renderWalletData(w) {
   state.lastWallet = w;
+  if ($("btnSolscanWallet")) {
+    $("btnSolscanWallet").href = `https://solscan.io/account/${encodeURIComponent(w.addr)}`;
+  }
   const solUsdVal = state.solPrices.usd ? w.sol * state.solPrices.usd : null;
   const totalPortfolioUsd = (solUsdVal || 0) + w.trackedSplUsd;
 
@@ -1202,11 +1265,13 @@ document.addEventListener("DOMContentLoaded", () => {
     runTokenScan(startMint);
   }
 
-  // Optional Auto-Demos (?demo=2 CoinGecko 105s, ?demo=3 Race Update #2 60s)
+  // Optional Auto-Demos (?demo=2 CoinGecko 105s, ?demo=3 Race Update #2 60s, ?demo=4 Race Update #3 62s)
   if (urlParams.get("demo") === "2") {
     initHackathonDemo();
   } else if (urlParams.get("demo") === "3") {
     initRaceUpdate2Demo();
+  } else if (urlParams.get("demo") === "4") {
+    initRaceUpdate3Demo();
   }
 });
 
@@ -1472,6 +1537,133 @@ function initRaceUpdate2Demo() {
   }
 
   document.getElementById("btnStartDemo3").addEventListener("click", runChoreography);
+  document.addEventListener("keydown", (e) => {
+    if (!started && e.code === "Space") { e.preventDefault(); runChoreography(); }
+  });
+}
+
+function initRaceUpdate3Demo() {
+  // Staggered pre-warm for instant clicks during 62s Race Update #3 recording
+  setTimeout(() => fetchTokenAudit("orcaEKTdK7LKz57vaAYr9QeNsVEPfiu6QeMU1kektZE").catch(() => {}), 1200);
+  setTimeout(() => onchainFetch("/search/pools?query=ORCA&network=solana").catch(() => {}), 2600);
+
+  const subs = [
+    [500,   9800,  "Hey builders! Race Update #3 for SolLens — after joining the Dec 21 Solscan API workshop, I shipped SolLens v2.7 live on Vercel!"],
+    [10100, 21200, "First, long-tail ticker search: type ORCA instead of a raw mint, and SolLens checks clean metadata, Liquidity-to-Market-Cap ratio, and links straight to Solscan."],
+    [21500, 32200, "Inspired by Solscan's Token Risk Signal demo, SolLens now catches hidden Unicode and fake checkmark spoofing alongside 10% Token-2022 transfer tax and active authorities."],
+    [32500, 43200, "In Wallet Health, SolLens now batch-values top 25 SPL and Token-2022 holdings via CoinGecko Onchain, showing combined SOL plus SPL portfolio value with 1-click sharing."],
+    [43500, 53800, "Real bug I fixed: Solana's mainnet RPC rejected Origin headers while PublicNode required them — solved with per-upstream 3-node failover plus custom Pre-Swap Compare!"],
+    [54100, 61500, "Next up: Dec 30 Demo Day prep workshop! Try SolLens v2.7 live at sollens-scanner.vercel.app. @SuperteamVN @solscanofficial @solana"],
+  ];
+
+  const overlay = document.createElement("div");
+  overlay.className = "demo-overlay";
+  overlay.innerHTML = `
+    <div class="demo-box">
+      <h2>SolLens v2.7 — Race Update #3 Auto-Demo (62 Detik)</h2>
+      <p>
+        1. Tekan <strong>F11</strong> agar Chrome Fullscreen.<br/>
+        2. Klik <strong>REC</strong> di Filmora (Webcam &amp; Mic OFF).<br/>
+        3. Tekan <strong>SPASI</strong> — lepas tangan 62 detik! Otomatis demo <strong>Ticker Search ORCA + Liq/MCap + Solscan ↗ → Unicode Spoof Check → Wallet Health Portfolio → Custom Compare JUP vs ORCA</strong> + subtitle Inggris sinkron!
+      </p>
+      <label class="demo-opts">
+        <input type="checkbox" id="chkDemoSubs4" checked />
+        <span>Tampilkan subtitle Inggris otomatis di layar (sinkron pas 62 detik)</span>
+      </label>
+      <button class="btn-primary btn-lg" id="btnStartDemo4" style="width:100%;">Mulai Race Update #3 — 62 Detik (SPASI)</button>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+
+  const subBar = document.createElement("div");
+  subBar.className = "demo-sub-bar";
+  subBar.innerHTML = `<span class="demo-sub-pill" id="demoSubText4"></span>`;
+  document.body.appendChild(subBar);
+
+  let started = false;
+  const clearHi = () => document.querySelectorAll(".demo-highlight").forEach((el) => el.classList.remove("demo-highlight"));
+  const hi = (sel) => { clearHi(); const el = document.querySelector(sel); if (el) el.classList.add("demo-highlight"); };
+
+  function runChoreography() {
+    if (started) return;
+    started = true;
+    const showSubs = document.getElementById("chkDemoSubs4").checked;
+    overlay.remove();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    if (showSubs) {
+      subs.forEach(([sMs, eMs, text]) => {
+        setTimeout(() => { document.getElementById("demoSubText4").textContent = text; subBar.classList.add("visible"); }, sMs);
+        setTimeout(() => { subBar.classList.remove("visible"); }, eMs);
+      });
+    }
+
+    // 0:00 - 0:09.8: Intro on live SolLens v2.7 JUP dashboard
+    setTimeout(() => hi("#cgTierBadge"), 1200);
+    setTimeout(() => hi("#consumerBanner"), 5200);
+
+    // 0:10.1 - 0:21.2: Type "ORCA" ticker search -> live audit + Liq/MCap ratio + Solscan ↗ button!
+    setTimeout(() => {
+      clearHi();
+      $("mintInput").value = "ORCA";
+      hi("#mintInput");
+      runTokenScan("ORCA");
+    }, 10100);
+    setTimeout(() => { hi("#btnSolscanToken"); }, 14500);
+    setTimeout(() => { hi(".market-card"); window.scrollTo({ top: 180, behavior: "smooth" }); }, 17500);
+
+    // 0:21.5 - 0:32.2: Rug Simulation -> shows Unicode/Checkmark SPOOF CHARS (-22) + 10% Token-2022 Tax!
+    setTimeout(() => {
+      clearHi();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      $("mintInput").value = "DEMO_RISKY_TOKEN";
+      runTokenScan("DEMO_RISKY_TOKEN");
+    }, 21500);
+    setTimeout(() => { hi(".checks-card"); window.scrollTo({ top: 310, behavior: "smooth" }); }, 24500);
+
+    // 0:32.5 - 0:43.2: Wallet Health multi-token SOL+SPL valuation + Share Wallet Link + Solscan ↗
+    setTimeout(() => {
+      clearHi();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      switchTab("wallet");
+      $("walletInput").value = "86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY";
+      inspectWallet("86xCnPeV69n6t3DnyGvkKobf9FdN2H9oiVDdaMpo2MMY");
+    }, 32500);
+    setTimeout(() => { hi("#btnShareWallet"); window.scrollTo({ top: 220, behavior: "smooth" }); }, 38000);
+
+    // 0:43.5 - 0:53.8: Custom Pre-Swap Compare (JUP vs ORCA) while explaining RPC Origin failover bug fix!
+    setTimeout(() => {
+      clearHi();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      switchTab("compare");
+      $("cmpA").value = "JUP";
+      $("cmpB").value = "ORCA";
+      runCompare();
+    }, 43500);
+    setTimeout(() => { hi("#compareResult"); }, 47500);
+
+    // 0:54.1 - 1:01.5: Clean closing shot on live JUP dashboard
+    setTimeout(() => {
+      clearHi();
+      switchTab("token");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      $("mintInput").value = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+      runTokenScan("JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN");
+    }, 54100);
+    setTimeout(() => hi("#consumerBanner"), 56800);
+
+    // 1:01.8: Done toast
+    setTimeout(() => {
+      clearHi();
+      subBar.classList.remove("visible");
+      const toast = document.createElement("div");
+      toast.className = "demo-done-toast";
+      toast.textContent = "RACE UPDATE #3 SELESAI (62d) — Tekan F9 untuk Stop Filmora!";
+      document.body.appendChild(toast);
+    }, 61800);
+  }
+
+  document.getElementById("btnStartDemo4").addEventListener("click", runChoreography);
   document.addEventListener("keydown", (e) => {
     if (!started && e.code === "Space") { e.preventDefault(); runChoreography(); }
   });

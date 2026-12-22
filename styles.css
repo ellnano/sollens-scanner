@@ -252,6 +252,7 @@ body {
 }
 .kpi-label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
 .kpi-val { font-size: 14.5px; font-weight: 700; }
+.kpi-sub { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; font-weight: 600; }
 .pos { color: var(--green); }
 .neg { color: var(--red); }
 
