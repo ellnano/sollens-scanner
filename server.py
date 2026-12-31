@@ -45,7 +45,7 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data_bytes)
 
-    def _proxy_cached_get(self, url, hdrs, tier="public"):
+    def _proxy_cached_get(self, url, hdrs, tier="public", fallback_url=None):
         now = time.time()
         cached = CACHE.get(url)
         if cached and (now - cached[0]) < TTL:
@@ -59,6 +59,21 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
                 CACHE[url] = (now, raw, ctype)
                 self._send_bytes(200, raw, ctype, {"X-Cg-Tier": tier})
         except urllib.error.HTTPError as e:
+            if fallback_url and e.code in (400, 401, 402, 403, 429):
+                try:
+                    fb_req = urllib.request.Request(
+                        fallback_url,
+                        headers={"Accept": "application/json", "User-Agent": "SolLens/2.7"},
+                        method="GET",
+                    )
+                    with urllib.request.urlopen(fb_req, timeout=10) as resp:
+                        raw = resp.read()
+                        ctype = resp.headers.get("Content-Type", "application/json")
+                        CACHE[fallback_url] = (now, raw, ctype)
+                        self._send_bytes(200, raw, ctype, {"X-Cg-Tier": "public-fallback"})
+                        return
+                except Exception:
+                    pass
             if cached:
                 self._send_bytes(200, cached[1], cached[2], {"X-Cg-Tier": tier})
             else:
@@ -138,21 +153,34 @@ class SolLensHandler(http.server.SimpleHTTPRequestHandler):
 
         if self.path.startswith("/api/cg/"):
             rest = self.path[len("/api/cg"):]
-            base = "https://pro-api.coingecko.com/api/v3" if (plan == "pro" and key) else "https://api.coingecko.com/api/v3"
-            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.5"}
+            use_pro = plan == "pro" and bool(key)
+            public_url = "https://api.coingecko.com/api/v3" + rest
+            base = "https://pro-api.coingecko.com/api/v3" if use_pro else "https://api.coingecko.com/api/v3"
+            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.7"}
             if key:
-                hdrs["x-cg-pro-api-key" if plan == "pro" else "x-cg-demo-api-key"] = key
-            self._proxy_cached_get(base + rest, hdrs, "pro" if (plan == "pro" and key) else ("demo" if key else "public"))
+                hdrs["x-cg-pro-api-key" if use_pro else "x-cg-demo-api-key"] = key
+            self._proxy_cached_get(
+                base + rest,
+                hdrs,
+                "pro" if use_pro else ("demo" if key else "public"),
+                fallback_url=public_url if key else None,
+            )
             return
 
         if self.path.startswith("/api/onchain/"):
             rest = self.path[len("/api/onchain"):]
-            use_pro = plan == "pro" and key
+            use_pro = plan == "pro" and bool(key)
+            public_url = "https://api.geckoterminal.com/api/v2" + rest
             base = "https://pro-api.coingecko.com/api/v3/onchain" if use_pro else "https://api.geckoterminal.com/api/v2"
-            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.5"}
+            hdrs = {"Accept": "application/json", "User-Agent": "SolLens/2.7"}
             if use_pro:
                 hdrs["x-cg-pro-api-key"] = key
-            self._proxy_cached_get(base + rest, hdrs, "pro" if use_pro else "public")
+            self._proxy_cached_get(
+                base + rest,
+                hdrs,
+                "pro" if use_pro else "public",
+                fallback_url=public_url if use_pro else None,
+            )
             return
 
         super().do_GET()
